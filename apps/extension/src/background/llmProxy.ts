@@ -8,6 +8,7 @@ import type {
 import {
   adaptLlmThinkingChatCompletionRequest,
   isLlmThinkingConfigurationRejection,
+  migrateBuiltInModelPreset,
 } from '@shinobu/text-translation';
 
 export class LlmChatCompletionHttpError extends Error {
@@ -129,6 +130,10 @@ export async function proxyApiKeyChatCompletions(
 
   if (proxyConfig.authMode !== 'api_key') {
     throw new Error('当前 LLM 认证方式不支持 API Key 请求');
+  }
+
+  if (proxyConfig.provider === 'kimi' && migrateBuiltInModelPreset('kimi', body.model) !== body.model) {
+    throw new Error('所选 Kimi 模型已移除，请重新开始翻译以使用 Kimi K3.1 Pro');
   }
 
   const profile = settings.llmProfiles[proxyConfig.provider];

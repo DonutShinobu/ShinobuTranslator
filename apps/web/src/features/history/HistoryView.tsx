@@ -178,6 +178,9 @@ export function HistoryView({
                     ))}
                   </div>
 
+                  {actions.resume.status === 'blocked' && actions.resume.reason === 'model-retired' && (
+                    <p className="history-no-result">{copy.historyModelRetired}</p>
+                  )}
                   <div className="history-actions">
                     {canResume && (
                       <button

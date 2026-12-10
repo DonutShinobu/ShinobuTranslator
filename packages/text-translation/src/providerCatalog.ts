@@ -95,7 +95,11 @@ const modelPresetMigrations: Partial<Record<
     'deepseek-v4-flash': 'deepseek-flash',
     'deepseek-v4-flash-vision-exp': 'deepseek-flash',
   },
-  kimi: { 'kimi-k2.5': 'kimi-k3.1-pro' },
+  kimi: {
+    'kimi-k2.5': 'kimi-k3.1-pro',
+    'kimi-k2.6': 'kimi-k3.1-pro',
+    'kimi-k2.7-code': 'kimi-k3.1-pro',
+  },
   minimax: {
     'MiniMax-M2.7': 'MiniMax-M3.1-Flash',
     'MiniMax-M2.5': 'MiniMax-M3.1-Flash',
@@ -117,10 +121,6 @@ export function isBuiltInProvider(
   provider: LlmProvider,
 ): provider is BuiltInLlmProvider {
   return provider !== 'custom';
-}
-
-export function isLegacyBuiltInModelPreset(provider: LlmProvider, model: string): boolean {
-  return provider === 'kimi' && (model === 'kimi-k2.7-code' || model === 'kimi-k2.6');
 }
 
 export function migrateBuiltInModelPreset(

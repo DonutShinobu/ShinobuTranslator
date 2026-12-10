@@ -29,6 +29,7 @@ export type AppCopy = {
   historyResumeReady: string;
   historyOriginalValidationFailed: string;
   historyProviderUnavailable: string;
+  historyModelRetired: string;
   historyRecoveryLoadedDetail: string;
   historyProviderSelectionRequired: string;
   historyExitResume: string;
@@ -243,6 +244,7 @@ const copies: Record<UiLocale, AppCopy> = {
     historyResumeReady: '恢复批次已载入；配置保持锁定，已完成结果不会重复处理。',
     historyOriginalValidationFailed: '历史原图未能全部通过当前版本的导入校验',
     historyProviderUnavailable: '原处理批次的供应商当前不可用',
+    historyModelRetired: '原批次的模型已停用。请克隆为新批次，使用替代模型重新处理。',
     historyRecoveryLoadedDetail: '已从恢复点载入',
     historyProviderSelectionRequired: '原供应商已不可用，请选择当前可用的供应商后再开始。',
     historyExitResume: '退出恢复',
@@ -461,6 +463,7 @@ const copies: Record<UiLocale, AppCopy> = {
     historyResumeReady: '恢復批次已載入；設定保持鎖定，已完成結果不會重複處理。',
     historyOriginalValidationFailed: '歷史原圖未能全部通過目前版本的匯入驗證',
     historyProviderUnavailable: '原處理批次的供應商目前不可用',
+    historyModelRetired: '原批次的模型已停用。請複製為新批次，使用替代模型重新處理。',
     historyRecoveryLoadedDetail: '已從恢復點載入',
     historyProviderSelectionRequired: '原供應商已不可用，請選擇目前可用的供應商後再開始。',
     historyExitResume: '退出恢復',

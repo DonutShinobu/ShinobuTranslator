@@ -212,10 +212,8 @@ export function createWebSettingsDraftFromLockedConfig(
 } {
   const restored = restoreWebSettingsFromLockedConfig(lockedConfig, current);
   if (restored) {
-    const provider = restored.translationProviderId;
-    restored.providerProfiles[provider] = migrateWebProviderModel(provider, restored.providerProfiles[provider]);
     return {
-      settings: restored,
+      settings: migrateWebSelectedModel(restored),
       providerSelectionRequired: false,
     };
   }
@@ -229,11 +227,32 @@ export function createWebSettingsDraftFromLockedConfig(
   };
 }
 
-function migrateWebProviderModel(id: TranslationProviderId, profile: WebProviderProfile): WebProviderProfile {
-  if ((id !== 'kimi' && id !== 'minimax') || detectBuiltInProviderByBaseUrl(profile.baseUrl) !== id) {
-    return profile;
-  }
-  return { ...profile, model: migrateBuiltInModelPreset(id, profile.model) };
+function migrateWebProviderModel(id: string, baseUrl: string, model: string): string {
+  if (id !== 'kimi' && id !== 'minimax') return model;
+  const official = detectBuiltInProviderByBaseUrl(baseUrl) === id
+    || (id === 'kimi' && normalizeProviderBaseUrl(baseUrl).toLowerCase() === 'https://api.moonshot.cn/v1');
+  if (!official) return model;
+
+  const trimmed = model.trim();
+  const replacement = migrateBuiltInModelPreset(id, trimmed);
+  return replacement === trimmed ? model : replacement;
+}
+
+export function migrateWebSelectedModel(settings: WebSettings): WebSettings {
+  const provider = settings.translationProviderId;
+  const profile = settings.providerProfiles[provider];
+  const model = migrateWebProviderModel(provider, profile.baseUrl, profile.model);
+  if (model === profile.model) return settings;
+
+  return {
+    ...settings,
+    providerProfiles: { ...settings.providerProfiles, [provider]: { ...profile, model } },
+  };
+}
+
+export function isLockedWebKimiModelRetired(config: LockedProcessingConfig): boolean {
+  const { id, target, model } = config.provider;
+  return config.processMode === 'translate' && id === 'kimi' && migrateWebProviderModel(id, target, model) !== model;
 }
 
 function normalizeProviderProfiles(value: unknown): WebProviderProfiles {
@@ -250,7 +269,7 @@ function normalizeProviderProfiles(value: unknown): WebProviderProfiles {
           ? candidate.model.trim()
           : fallback.model,
       };
-      return [id, migrateWebProviderModel(id, profile)];
+      return [id, { ...profile, model: migrateWebProviderModel(id, profile.baseUrl, profile.model) }];
     }),
   ) as WebProviderProfiles;
 }

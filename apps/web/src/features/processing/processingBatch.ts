@@ -1,5 +1,7 @@
 import {
+  isLockedWebKimiModelRetired,
   lockProcessingConfig,
+  migrateWebSelectedModel,
   type WebSettings,
 } from '@shinobu/shared-config';
 import type { PipelineProgress } from '@shinobu/image-pipeline';
@@ -15,6 +17,7 @@ import type {
 } from '../history/historyCoordination';
 import type { ImportedImage } from '../import/imageImporter';
 import type { WebPipelineResult } from '../../runtime/webPipeline';
+import { getCopy } from '../../i18n';
 import type {
   ProcessingRuntime,
   ProcessingRuntimeCredential,
@@ -1041,6 +1044,7 @@ class ProcessingBatchWorkspaceImplementation implements ProcessingBatchWorkspace
     if (input.kind === 'queue' && input.initialImages.length === 0) {
       throw new Error('普通处理批次至少需要一张图片');
     }
+    const settings = migrateWebSelectedModel(input.settings);
     this.active = true;
     const id = this.createId();
     let runtimeLease: ProcessingRuntimeLease | undefined;
@@ -1048,7 +1052,7 @@ class ProcessingBatchWorkspaceImplementation implements ProcessingBatchWorkspace
     try {
       historyClaim = await this.acquireHistoryClaim(id);
       runtimeLease = await this.dependencies.runtime.prepare({
-        settings: input.settings,
+        settings,
         credential: input.credential,
         pendingOriginalBytes: input.initialImages.reduce(
           (total, image) => total + image.file.size,
@@ -1062,7 +1066,7 @@ class ProcessingBatchWorkspaceImplementation implements ProcessingBatchWorkspace
         );
         await this.withHistoryWrite(id, () => this.dependencies.history.createBatch({
           id,
-          settings: structuredClone(input.settings),
+          settings: structuredClone(settings),
           versions: structuredClone(input.versions),
           items,
         }));
@@ -1072,7 +1076,7 @@ class ProcessingBatchWorkspaceImplementation implements ProcessingBatchWorkspace
         {
           ...input,
           initialImages: [...input.initialImages],
-          settings: structuredClone(input.settings),
+          settings: structuredClone(settings),
           versions: structuredClone(input.versions),
           credential: { ...input.credential },
         },
@@ -1105,6 +1109,9 @@ class ProcessingBatchWorkspaceImplementation implements ProcessingBatchWorkspace
         () => this.dependencies.history.get(input.batch.id),
       );
       if (!canonical) throw new Error(`找不到本地历史批次: ${input.batch.id}`);
+      if (isLockedWebKimiModelRetired(canonical.lockedConfig)) {
+        throw new Error(getCopy(input.settings.uiLocale).historyModelRetired);
+      }
       if (
         JSON.stringify(lockProcessingConfig(input.settings))
         !== JSON.stringify(canonical.lockedConfig)

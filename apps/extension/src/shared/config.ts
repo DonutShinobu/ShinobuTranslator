@@ -4,7 +4,6 @@ import {
   detectBuiltInProviderByBaseUrl,
   getDefaultModelPreset,
   isBuiltInProvider,
-  isLegacyBuiltInModelPreset,
   isLlmProvider,
   llmBuiltInProviderDefinitions,
   llmProviderOptions,
@@ -334,7 +333,7 @@ function normalizeProviderProfile(
     const candidatePreset = [modelPresetInput, legacyModelPresetInput, legacyModelFromLegacy]
       .find((model) => provider === 'opencode_go'
         ? isOpenCodeGoModelId(model)
-        : models.includes(model) || isLegacyBuiltInModelPreset(provider, model))
+        : models.includes(model))
       ?? defaults.modelPreset;
 
     const useCustomModel =
@@ -345,13 +344,15 @@ function normalizeProviderProfile(
     if (useCustomModel && !modelCustom && legacy?.modelFromLegacy) {
       modelCustom = legacy.modelFromLegacy;
     }
+    const migratedCustomModel = provider === 'kimi' ? migrateBuiltInModelPreset(provider, modelCustom) : modelCustom;
+    const customModelWasRetired = migratedCustomModel !== modelCustom;
 
     return {
       apiKey: apiKey || (legacy?.llmApiKey ?? defaults.apiKey),
       authMode,
-      modelPreset: candidatePreset,
-      modelCustom,
-      useCustomModel,
+      modelPreset: useCustomModel && customModelWasRetired ? migratedCustomModel : candidatePreset,
+      modelCustom: customModelWasRetired ? '' : modelCustom,
+      useCustomModel: useCustomModel && !customModelWasRetired,
       customBaseUrl: '',
     };
   }

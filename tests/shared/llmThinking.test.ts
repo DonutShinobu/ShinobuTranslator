@@ -171,14 +171,6 @@ describe('built-in LLM thinking capabilities', () => {
         levels: ['low', 'high', 'max'],
         defaultLevel: 'max',
       },
-      'kimi/kimi-k2.7-code': {
-        levels: ['on'],
-        defaultLevel: 'on',
-      },
-      'kimi/kimi-k2.6': {
-        levels: ['off', 'on'],
-        defaultLevel: 'off',
-      },
       'minimax/MiniMax-M3': {
         levels: ['off', 'on'],
         defaultLevel: 'off',
@@ -230,8 +222,8 @@ describe('built-in LLM thinking capabilities', () => {
     });
   });
 
-  it('derives toggle, slider, and fixed controls without exposing unsupported off states', () => {
-    expect(getLlmThinkingControl('kimi', 'kimi-k2.6')).toMatchObject({
+  it('derives toggle and slider controls without exposing unsupported off states', () => {
+    expect(getLlmThinkingControl('mimo', 'mimo-v2.6-flash')).toMatchObject({
       kind: 'toggle',
       options: [
         { value: 'off', label: '关闭' },
@@ -278,8 +270,7 @@ describe('built-in LLM thinking capabilities', () => {
       ))
       .sort();
 
-    expect(Object.keys(llmThinkingCapabilityRegistry).sort())
-      .toEqual([...catalogKeys, 'kimi/kimi-k2.6', 'kimi/kimi-k2.7-code'].sort());
+    expect(Object.keys(llmThinkingCapabilityRegistry).sort()).toEqual(catalogKeys);
   });
 
   it('normalizes invalid saved levels to each model safe default without affecting other models', () => {
@@ -313,17 +304,11 @@ describe('built-in LLM thinking capabilities', () => {
     }
   });
 
-  it.each(['kimi-k2.7-code'])('keeps thinking enabled for %s', (model) => {
-    expect(getLlmThinkingControl('kimi', model)).toEqual({
-      kind: 'fixed', options: [{ value: 'on', label: '开启' }], notice: '该模型不支持关闭思考模式',
-    });
-    expect(normalizeLlmThinkingByModel({ [`kimi/${model}`]: 'off' })[`kimi/${model}`]).toBe('on');
-    const request = adaptLlmThinkingChatCompletionRequest({ model, messages: [],
-      thinking: { type: 'disabled' }, reasoning_effort: 'max' }, {
-      provider: 'kimi', model, level: 'off',
-    });
-    expect(request.thinking).toEqual({ type: 'enabled' });
-    expect(request).not.toHaveProperty('reasoning_effort');
+  it.each(['kimi-k2.6', 'kimi-k2.7-code'])('resolves the retired %s alias to K3.1 Pro thinking', (model) => {
+    expect(getLlmThinkingCapability('kimi', model)).toBe(getLlmThinkingCapability('kimi', 'kimi-k3.1-pro'));
+    const normalized = normalizeLlmThinkingByModel({ [`kimi/${model}`]: 'off', 'kimi/kimi-k3.1-pro': 'high' });
+    expect(normalized).not.toHaveProperty(`kimi/${model}`);
+    expect(normalized['kimi/kimi-k3.1-pro']).toBe('high');
   });
 
   it.each(['gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-terra'])('preserves all supported efforts and maps off to none for %s', (model) => {
@@ -395,13 +380,6 @@ describe('built-in LLM thinking capabilities', () => {
       level: 'max',
     })).toMatchObject({
       reasoning_effort: 'max',
-    });
-    expect(adaptLlmThinkingChatCompletionRequest(body, {
-      provider: 'kimi',
-      model: 'kimi-k2.6',
-      level: 'off',
-    })).toMatchObject({
-      thinking: { type: 'disabled' },
     });
     expect(adaptLlmThinkingChatCompletionRequest(body, {
       provider: 'minimax',

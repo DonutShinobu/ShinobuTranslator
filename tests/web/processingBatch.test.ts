@@ -242,6 +242,36 @@ describe('processing batch module', () => {
     expect(JSON.stringify(stored)).not.toContain('credential-must-stay-in-memory');
   });
 
+  it('rejects a locked Kimi K2 batch and records the replacement on a fresh run', async () => {
+    const { history, workspace } = setup();
+    const settings = createDefaultWebSettings('zh-CN');
+    settings.translationProviderId = 'kimi';
+    settings.providerProfiles.kimi.model = 'kimi-k2.6';
+    const image = importedImage('image-a');
+    const credential = {
+      providerId: settings.translationProviderId,
+      target: settings.providerProfiles.kimi.baseUrl,
+      value: 'runtime-only',
+    };
+    const stored = await history.createBatch({
+      id: 'old-batch',
+      settings,
+      versions,
+      items: [{
+        id: image.id, file: image.file, width: image.width, height: image.height, workingCopy: image.workingCopy,
+      }],
+    });
+    await history.finishBatch(stored.id, 'paused');
+
+    await expect(workspace.resume({ batch: stored, images: [image], settings, credential }))
+      .rejects.toThrow('请克隆为新批次');
+
+    const batch = await workspace.open({ kind: 'queue', initialImages: [image], settings, versions, credential });
+    await waitFor(batch, (snapshot) => snapshot.status === 'completed');
+    expect((await history.get('batch-1'))?.lockedConfig.provider.model).toBe('kimi-k3.1-pro');
+    expect((await history.get(stored.id))?.lockedConfig.provider.model).toBe('kimi-k2.6');
+  });
+
   it('pauses after a result write fault without turning the completed task into a failure', async () => {
     class ResultFailingIndexAdapter extends MemoryLocalHistoryIndexAdapter {
       override async put(batch: Parameters<MemoryLocalHistoryIndexAdapter['put']>[0]) {

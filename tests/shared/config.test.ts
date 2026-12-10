@@ -148,15 +148,28 @@ describe("built-in LLM catalog", () => {
     }
   });
 
-  it('keeps Kimi K2 selections working in existing profiles during the retirement window', () => {
+  it('offers only the current Kimi presets', () => {
     expect(normalizeSettings({}).llmProfiles.kimi.modelPreset).toBe('kimi-k3');
-    expect(llmBuiltInProviderDefinitions.kimi.models).not.toContain('kimi-k3.1-pro-highspeed');
-    for (const model of ['kimi-k3', 'kimi-k3.1-pro', 'kimi-k2.7-code', 'kimi-k2.6']) {
+    expect(llmBuiltInProviderDefinitions.kimi.models).toEqual(['kimi-k3', 'kimi-k3.1-pro']);
+  });
+
+  it.each(['kimi-k2.6', 'kimi-k2.7-code'])('replaces the saved Kimi model %s with K3.1 Pro', (model) => {
+    const legacy = { translator: 'llm', llmProvider: 'kimi', llmModel: model };
+    const savedProfiles = [
+      legacy,
+      { ...legacy, llmUseCustomModel: true },
+      { translator: 'llm', llmProvider: 'kimi', llmProfiles: { kimi: { modelPreset: model } } },
+      { translator: 'llm', llmProvider: 'kimi', llmProfiles: { kimi: { modelCustom: model, useCustomModel: true } } },
+    ];
+    for (const input of savedProfiles) {
       const settings = normalizeSettings({
-        translator: 'llm', llmProvider: 'kimi',
-        llmProfiles: { kimi: { modelPreset: model } },
+        ...input,
+        llmThinkingByModel: { 'kimi/kimi-k3.1-pro': 'high' },
       });
-      expect(toPipelineConfig(settings).llmModel).toBe(model);
+      expect(toPipelineConfig(settings)).toMatchObject({
+        llmModel: 'kimi-k3.1-pro', llmUseCustomModel: false, llmThinkingLevel: 'high',
+      });
+      expect(settings.llmProfiles.kimi.modelCustom).toBe('');
       expect(normalizeSettings(settings)).toEqual(settings);
     }
   });

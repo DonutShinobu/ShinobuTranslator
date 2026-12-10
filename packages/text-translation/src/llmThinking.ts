@@ -132,14 +132,6 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
     levels: ['low', 'high', 'max'],
     defaultLevel: 'max',
   },
-  'kimi/kimi-k2.7-code': {
-    levels: ['on'],
-    defaultLevel: 'on',
-  },
-  'kimi/kimi-k2.6': {
-    levels: ['off', 'on'],
-    defaultLevel: 'off',
-  },
   'minimax/MiniMax-M3': {
     levels: ['off', 'on'],
     defaultLevel: 'off',
@@ -346,13 +338,7 @@ export function adaptLlmThinkingChatCompletionRequest(
   }
 
   if (context.provider === 'kimi') {
-    if (context.model === 'kimi-k3' || context.model === 'kimi-k3.1-pro') {
-      request.reasoning_effort = level === 'low' || level === 'high' ? level : 'max';
-    } else {
-      request.thinking = {
-        type: level === 'off' ? 'disabled' : 'enabled',
-      };
-    }
+    request.reasoning_effort = level === 'low' || level === 'high' ? level : 'max';
     return request;
   }
 

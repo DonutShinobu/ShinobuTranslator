@@ -48,7 +48,7 @@ if (provider === 'custom') {
 
 let projection: ExtensionControlProjection = {
   revision: 1,
-  settings,
+  settings: state === 'kimi-legacy' ? toExtensionSettingsProjection(normalizeSettings(settings)) : settings,
   access: {
     apiKeys: Object.fromEntries(
       Object.keys(settings.llmProfiles).map((key) => [key, { configured: false }]),

@@ -1,5 +1,6 @@
 import {
   createWebSettingsDraftFromLockedConfig,
+  migrateWebSelectedModel,
   restoreWebSettingsFromLockedConfig,
   type WebSettings,
 } from '@shinobu/shared-config';
@@ -185,6 +186,7 @@ export type WebWorkbenchHistoryRejectionCode =
   | 'no-results'
   | 'nothing-to-resume'
   | 'provider-unavailable'
+  | 'model-retired'
   | 'result-unavailable'
   | 'recovery-not-prepared'
   | 'pending-operation'
@@ -947,6 +949,10 @@ export function createWebWorkbench({
     }
     if (!processingWorkspace) throw new Error('Processing workspace is unavailable');
     if (kind === 'queue' && (current.images.length === 0 || current.importing)) return;
+    if (current.phase !== 'recovery') {
+      const settings = migrateWebSelectedModel(current.settings);
+      if (settings !== current.settings) changeSettings(settings);
+    }
     const credential = credentials.resolve(current.settings);
     if (!credential) {
       throw new Error('Provider credential is unavailable');

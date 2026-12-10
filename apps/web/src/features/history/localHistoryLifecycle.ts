@@ -1,4 +1,4 @@
-import { isKnownTranslationProviderId } from '@shinobu/shared-config';
+import { isKnownTranslationProviderId, isLockedWebKimiModelRetired } from '@shinobu/shared-config';
 import type {
   LocalHistory,
   LocalHistoryBatch,
@@ -24,6 +24,7 @@ export type HistoryRejectionCode =
   | 'no-results'
   | 'nothing-to-resume'
   | 'provider-unavailable'
+  | 'model-retired'
   | 'result-unavailable'
   | 'recovery-not-prepared'
   | 'pending-operation'
@@ -279,6 +280,7 @@ function projectEntry(
     (item) => item.status === 'queued' || item.status === 'running',
   );
   const providerAvailable = isKnownTranslationProviderId(batch.lockedConfig.provider.id);
+  const modelRetired = resumableTasks && isLockedWebKimiModelRetired(batch.lockedConfig);
   const resumeCode: HistoryRejectionCode = workbenchOccupied
     ? 'workbench-occupied'
     : batchOccupied
@@ -289,7 +291,9 @@ function projectEntry(
           ? 'results-only'
           : !providerAvailable
             ? 'provider-unavailable'
-            : 'nothing-to-resume';
+            : modelRetired
+              ? 'model-retired'
+              : 'nothing-to-resume';
   const cloneCode: HistoryRejectionCode = workbenchOccupied
     ? 'workbench-occupied'
     : batchOccupied
@@ -307,6 +311,7 @@ function projectEntry(
         && integrity === 'complete'
         && batch.rerunnable
         && providerAvailable
+        && !modelRetired
         && resumableTasks,
         resumeCode,
       ),
@@ -677,6 +682,8 @@ class LocalHistoryLifecycleImplementation implements LocalHistoryLifecycle {
       )
     ) {
       code = 'nothing-to-resume';
+    } else if (mode === 'resume' && isLockedWebKimiModelRetired(inspection.batch.lockedConfig)) {
+      code = 'model-retired';
     }
     return code
       ? {

@@ -218,6 +218,30 @@ describe('local history lifecycle module', () => {
     });
   });
 
+  it('offers cloning but prevents resuming a batch locked to a retired native model', async () => {
+    const { history, index, lifecycle } = await setup();
+    const stored = (await history.get('batch-1'))!;
+    stored.lockedConfig.provider = {
+      id: 'kimi', target: 'https://api.moonshot.ai/v1', model: 'kimi-k2.7-code',
+    };
+    await index.put(stored);
+
+    await lifecycle.request({ type: 'refresh' });
+    expect(lifecycle.snapshot().entries[0].eligibility).toMatchObject({
+      resume: { allowed: false, code: 'model-retired' },
+      clone: { allowed: true },
+      exportProject: { allowed: true },
+    });
+    await expect(lifecycle.request({ type: 'prepare-resume', batchId: stored.id })).resolves.toMatchObject({
+      status: 'rejected', code: 'model-retired',
+    });
+    await expect(lifecycle.request({ type: 'prepare-clone', batchId: stored.id })).resolves.toMatchObject({
+      status: 'succeeded', type: 'draft-prepared', providerSelectionRequired: false,
+    });
+    expect((await history.get(stored.id))?.lockedConfig.provider.model).toBe('kimi-k2.7-code');
+    lifecycle.dispose();
+  });
+
   it('owns the delayed delete window and releases its claim on undo', async () => {
     const { history, hub } = await setup();
     const timer = manualScheduler();

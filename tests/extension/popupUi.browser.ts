@@ -507,12 +507,10 @@ try {
       );
       await checkInteractions(page);
       await openPreview(page, 'kimi-legacy');
-      const legacyKimiModel = page.getByRole('combobox', { name: '模型名称' });
-      await expect(legacyKimiModel).toHaveText('kimi-k2.7-code（预计 12 月底下线）');
-      await expect(page.getByText('该模型不支持关闭思考模式')).toBeVisible();
-      await selectOption(page, '模型名称', 'kimi-k3.1-pro');
+      const kimiModel = page.getByRole('combobox', { name: '模型名称' });
+      await expect(kimiModel).toHaveText('kimi-k3.1-pro');
       await expect.poll(async () => (await projection(page)).settings.llmProfiles.kimi.modelPreset).toBe('kimi-k3.1-pro');
-      await legacyKimiModel.click();
+      await kimiModel.click();
       await expect(page.getByRole('option')).toHaveText(['kimi-k3', 'kimi-k3.1-pro']);
       expect(errors, `${browserName} browser errors`).toEqual([]);
       console.log(`${browserName}: six layouts and popup interaction regression passed.`);

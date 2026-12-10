@@ -45,6 +45,19 @@ describe('resolveLlmChatCompletionsEndpoint', () => {
 });
 
 describe('proxyApiKeyChatCompletions', () => {
+  it.each(['kimi-k2.6', 'kimi-k2.7-code'])('does not send stale built-in Kimi requests for %s', async (model) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(proxyApiKeyChatCompletions(defaultExtensionSettings, {
+      provider: 'kimi', authMode: 'api_key', baseUrl: llmBuiltInProviderDefinitions.kimi.baseUrl,
+    }, {
+      model,
+      messages: [{ role: 'user', content: '请翻译。' }],
+    })).rejects.toThrow('所选 Kimi 模型已移除');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends Kimi K3.1 Pro with supported effort and unchanged base64 image content', async () => {
     const response = { choices: [{ message: { content: '译文' } }] };
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>

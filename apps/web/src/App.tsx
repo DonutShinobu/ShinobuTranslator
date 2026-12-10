@@ -86,6 +86,7 @@ function historyRejectionMessage(
     'no-results': ['此处理批次没有可导出的结果', '此處理批次沒有可匯出的結果'],
     'nothing-to-resume': ['此处理批次没有等待恢复的图片任务', '此處理批次沒有等待恢復的圖片任務'],
     'provider-unavailable': ['原处理批次的供应商当前不可用', '原處理批次的供應商目前不可用'],
+    'model-retired': [getCopy('zh-CN').historyModelRetired, getCopy('zh-TW').historyModelRetired],
     'result-unavailable': ['结果文件缺失或损坏', '結果檔案遺失或損壞'],
     'recovery-not-prepared': ['处理批次恢复准备已失效', '處理批次恢復準備已失效'],
     'pending-operation': ['已有一项等待撤销的历史操作', '已有一項等待復原的歷史操作'],

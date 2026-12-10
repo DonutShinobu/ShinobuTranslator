@@ -7,7 +7,9 @@ import {
   decodeWebSettings,
   encodeWebSettings,
   inferUiLocale,
+  isLockedWebKimiModelRetired,
   lockProcessingConfig,
+  migrateWebSelectedModel,
   normalizeProviderBaseUrl,
   normalizeProviderTargetBinding,
   restoreWebSettingsFromLockedConfig,
@@ -101,6 +103,8 @@ describe('web settings schema', () => {
     ['minimax', 'MiniMax-M2.5', 'MiniMax-M3.1-Flash'],
     ['minimax', 'MiniMax-M2.7', 'MiniMax-M3.1-Flash'],
     ['kimi', 'kimi-k2.5', 'kimi-k3.1-pro'],
+    ['kimi', 'kimi-k2.6', 'kimi-k3.1-pro'],
+    ['kimi', 'kimi-k2.7-code', 'kimi-k3.1-pro'],
   ] as const)('migrates %s model %s only on its official endpoint and preserves locked history', (provider, previous, replacement) => {
     const settings = createDefaultWebSettings('zh-CN');
     settings.translationProviderId = provider;
@@ -110,6 +114,7 @@ describe('web settings schema', () => {
     const decoded = decodeWebSettings(encodeWebSettings(settings));
     expect(decoded.needsWrite).toBe(true);
     expect(decoded.settings.providerProfiles[provider].model).toBe(replacement);
+    expect(isLockedWebKimiModelRetired(lockedConfig)).toBe(provider === 'kimi');
     expect(restoreWebSettingsFromLockedConfig(lockedConfig, decoded.settings)?.providerProfiles[provider].model).toBe(previous);
     expect(createWebSettingsDraftFromLockedConfig(lockedConfig, decoded.settings).settings.providerProfiles[provider].model)
       .toBe(replacement);
@@ -117,12 +122,24 @@ describe('web settings schema', () => {
 
     settings.providerProfiles[provider].baseUrl = 'https://gateway.example/v1';
     expect(decodeWebSettings(encodeWebSettings(settings)).settings.providerProfiles[provider].model).toBe(previous);
+    expect(isLockedWebKimiModelRetired(lockProcessingConfig(settings))).toBe(false);
   });
 
-  it.each(['kimi-k2.6', 'kimi-k2.7-code'])('preserves an existing Kimi %s configuration during the retirement window', (model) => {
+  it('migrates native Kimi settings on the official mainland endpoint and preserves custom providers', () => {
     const settings = createDefaultWebSettings('zh-CN');
-    settings.providerProfiles.kimi.model = model;
-    expect(decodeWebSettings(encodeWebSettings(settings))).toEqual({ settings, needsWrite: false });
+    const profile = { baseUrl: 'https://api.moonshot.cn/v1/', model: 'kimi-k2.6' };
+    settings.providerProfiles.kimi = profile;
+    settings.providerProfiles.custom = profile;
+    settings.translationProviderId = 'kimi';
+
+    expect(migrateWebSelectedModel(settings).providerProfiles).toMatchObject({
+      kimi: { ...profile, model: 'kimi-k3.1-pro' },
+      custom: profile,
+    });
+    expect(isLockedWebKimiModelRetired(lockProcessingConfig(settings))).toBe(true);
+    expect(isLockedWebKimiModelRetired(lockProcessingConfig({ ...settings, processMode: 'erase' }))).toBe(false);
+    expect(isLockedWebKimiModelRetired(lockProcessingConfig({ ...settings, translationProviderId: 'custom' }))).toBe(false);
+    expect(settings.providerProfiles.kimi).toEqual(profile);
   });
 
   it.each(['https://other.example/v1', ''])('fixes the Bailian target when stored settings contain %s', (baseUrl) => {

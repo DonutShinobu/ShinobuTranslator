@@ -5,6 +5,7 @@ import type {
   ExtensionExecutionSnapshot,
   ProviderAuthorizationTarget,
 } from '../../shared/extensionControl';
+import { loadOpenCodeGoCatalog } from '../providers/openCodeGoCatalog';
 import type { ProviderAccessModule } from './providerAccess';
 import type { TranslationConfigurationModule } from './translationConfiguration';
 
@@ -140,6 +141,15 @@ export function createExtensionControlModule(
       }
       if (command.kind === 'read') {
         return { kind: 'control-projection', projection: await module.read() };
+      }
+      if (command.kind === 'load-opencode-go-catalog') {
+        if (!context?.canRevealApiKeys) {
+          throw new CredentialDisclosureDeniedError();
+        }
+        return {
+          kind: 'opencode-go-catalog',
+          catalog: await loadOpenCodeGoCatalog(await access.revealApiKey('opencode_go')),
+        };
       }
       if (command.kind === 'reveal-api-key') {
         if (!context?.canRevealApiKeys) {

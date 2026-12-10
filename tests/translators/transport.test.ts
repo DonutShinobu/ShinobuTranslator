@@ -51,6 +51,36 @@ describe('text translation transport Adapters', () => {
     }));
   });
 
+  it('reuses the OpenCode Go session within one translation and isolates different translations', async () => {
+    vi.mocked(sendRuntimeMessage).mockResolvedValue({
+      ok: true,
+      type: 'mt:llm-chat-completions',
+      data: { choices: [{ message: { content: '你好' } }] },
+    });
+
+    const goRequest = {
+      ...request,
+      proxyConfig: { ...request.proxyConfig, provider: 'opencode_go' as const },
+      signal: new AbortController().signal,
+    };
+    await extensionTextTranslationTransport.requestChatCompletion(goRequest);
+    await extensionTextTranslationTransport.requestChatCompletion(goRequest);
+    await extensionTextTranslationTransport.requestChatCompletion({
+      ...goRequest,
+      signal: new AbortController().signal,
+    });
+    await extensionTextTranslationTransport.requestChatCompletion(request);
+
+    const sessions = vi.mocked(sendRuntimeMessage).mock.calls.map(([message]) =>
+      message.type === 'mt:llm-chat-completions' ? message.openCodeGoSessionId : undefined,
+    );
+    expect(sessions[0]).toMatch(/^shinobu-[a-z0-9-]+$/u);
+    expect(sessions[1]).toBe(sessions[0]);
+    expect(sessions[2]).toMatch(/^shinobu-[a-z0-9-]+$/u);
+    expect(sessions[2]).not.toBe(sessions[0]);
+    expect(sessions[3]).toBeUndefined();
+  });
+
   it('sends Web BYOK requests directly with the task abort signal', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       choices: [{ message: { content: '你好' } }],

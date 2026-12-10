@@ -10,6 +10,8 @@ import {
   type RuntimeResponse,
 } from './messages';
 
+import { createOpenCodeGoSessionId, usesOpenCodeGo } from './openCodeGo';
+
 export type RuntimeMessageSender = (
   message: RuntimeMessage,
 ) => Promise<RuntimeResponse>;
@@ -17,12 +19,22 @@ export type RuntimeMessageSender = (
 export function createMessageTextTranslationTransport(
   sendMessage: RuntimeMessageSender,
 ): TextTranslationTransport {
+  const openCodeGoSessions = new WeakMap<AbortSignal, string>();
   return createTextTranslationTransport(async (request) => {
+    let openCodeGoSessionId: string | undefined;
+    if (usesOpenCodeGo(request.proxyConfig)) {
+      openCodeGoSessionId = request.signal ? openCodeGoSessions.get(request.signal) : undefined;
+      if (!openCodeGoSessionId) {
+        openCodeGoSessionId = createOpenCodeGoSessionId();
+        if (request.signal) openCodeGoSessions.set(request.signal, openCodeGoSessionId);
+      }
+    }
     const response = await sendMessage({
       type: 'mt:llm-chat-completions',
       body: request.body,
       proxyConfig: request.proxyConfig,
       diagnosticRunId: request.diagnosticRunId,
+      ...(openCodeGoSessionId ? { openCodeGoSessionId } : {}),
     });
     if (!response.ok || response.type !== 'mt:llm-chat-completions') {
       throw new TextTranslationTransportError(

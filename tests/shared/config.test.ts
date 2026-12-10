@@ -122,9 +122,14 @@ describe("built-in LLM catalog", () => {
           "gpt-6-luna",
         ],
       },
+      opencode_go: {
+        label: "OpenCode Go",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+        models: [],
+      },
     });
     expect(llmProviderOptions.map((option) => option.value)).toEqual([
-      'deepseek', 'gemini', 'glm', 'kimi', 'alibaba', 'doubao', 'minimax', 'mimo', 'openai', 'custom',
+      'deepseek', 'gemini', 'glm', 'kimi', 'alibaba', 'doubao', 'minimax', 'mimo', 'openai', 'opencode_go', 'custom',
     ]);
   });
 
@@ -331,6 +336,38 @@ describe.each([
       customBaseUrl: "https://custom.example/v1",
     });
     expect(normalizeSettings(settings)).toEqual(settings);
+  });
+});
+
+describe("OpenCode Go provider settings", () => {
+  it("uses the official endpoint without selecting a model automatically", () => {
+    const settings = normalizeSettings({ translator: "llm", llmProvider: "opencode_go" });
+    expect(settings.llmProfiles.opencode_go).toMatchObject({ authMode: "api_key", modelPreset: "" });
+    expect(resolveLlmBaseUrl(settings)).toBe("https://opencode.ai/inference/go/openai/v1");
+    expect(validateSettings(settings)).toBe("请选择 OpenCode Go 模型");
+  });
+
+  it("preserves a dynamically selected model ID without a live catalog", () => {
+    const settings = normalizeSettings({
+      translator: "llm",
+      llmProvider: "opencode_go",
+      llmProfiles: {
+        opencode_go: {
+          apiKey: "oc_sk_test",
+          modelPreset: "future-go-model",
+          customBaseUrl: "https://ignored.example/v1",
+        },
+      },
+    });
+    expect(normalizeSettings(settings)).toEqual(settings);
+    expect(validateSettings(settings)).toBeNull();
+    expect(toPipelineConfig(settings)).toMatchObject({
+      llmProvider: "opencode_go",
+      llmAuthMode: "api_key",
+      llmModel: "future-go-model",
+      llmBaseUrl: "https://opencode.ai/inference/go/openai/v1",
+      llmUseCustomModel: false,
+    });
   });
 });
 

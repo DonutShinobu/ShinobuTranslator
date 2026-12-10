@@ -1,4 +1,5 @@
-import type { ExtensionSettings } from '../shared/config';
+import { llmBuiltInProviderDefinitions, type ExtensionSettings } from '../shared/config';
+import { createOpenCodeGoSessionId, usesOpenCodeGo } from '../shared/openCodeGo';
 import type {
   LlmChatCompletionRequestBody,
   LlmChatCompletionsProxyConfig,
@@ -110,10 +111,17 @@ export function resolveLlmChatCompletionsEndpoint(baseUrl: string): string {
   return `${baseUrl.trim().replace(/\/+$/u, '')}/chat/completions`;
 }
 
+export function resolveLlmProxyBaseUrl(proxyConfig: LlmChatCompletionsProxyConfig): string {
+  return proxyConfig.provider === 'opencode_go'
+    ? llmBuiltInProviderDefinitions.opencode_go.baseUrl
+    : proxyConfig.baseUrl.trim();
+}
+
 export async function proxyApiKeyChatCompletions(
   settings: ExtensionSettings,
   proxyConfig: LlmChatCompletionsProxyConfig,
   body: LlmChatCompletionRequestBody,
+  openCodeGoSessionId?: string,
 ): Promise<unknown> {
   if (proxyConfig.provider === 'gemini') {
     throw new Error('Nano Banana 使用端到端译图流程，不支持 OCR 文本翻译流程');
@@ -129,7 +137,7 @@ export async function proxyApiKeyChatCompletions(
     throw new Error('LLM 模式需要填写 API Key');
   }
 
-  const baseUrl = proxyConfig.baseUrl.trim();
+  const baseUrl = resolveLlmProxyBaseUrl(proxyConfig);
   if (!baseUrl) {
     throw new Error('LLM Base URL 不能为空');
   }
@@ -144,12 +152,18 @@ export async function proxyApiKeyChatCompletions(
     level: proxyConfig.thinkingLevel,
     useCustomModel: usesCustomModel,
   });
+  const useOpenCodeGo = usesOpenCodeGo(proxyConfig);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (useOpenCodeGo) {
+    headers['x-opencode-session'] = openCodeGoSessionId ?? createOpenCodeGoSessionId();
+  }
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers,
+    ...(useOpenCodeGo ? { redirect: 'error', credentials: 'omit' } : {}),
     body: JSON.stringify(requestBody),
   });
   const responseText = await response.text();

@@ -6,6 +6,7 @@ import type {
   ProviderAuthorizationTarget,
 } from '../shared/extensionControl';
 import type { LlmProvider } from '../shared/config';
+import type { OpenCodeGoCatalog } from '../shared/openCodeGo';
 import {
   extensionControlChangedEventType,
   extensionControlPortName,
@@ -19,6 +20,7 @@ import {
 
 export type ExtensionControlClient = {
   read(): Promise<ExtensionControlProjection>;
+  loadOpenCodeGoCatalog(): Promise<OpenCodeGoCatalog>;
   adoptProjection(projection: ExtensionControlProjection): void;
   replaceSettings(settings: ExtensionSettingsProjection): Promise<ExtensionControlProjection>;
   updateInterfacePreferences(
@@ -111,6 +113,13 @@ export function createExtensionControlClient(
 
   return {
     read: () => expectProjection({ kind: 'read' }),
+    async loadOpenCodeGoCatalog() {
+      const result = await sendExtensionControlCommand({ kind: 'load-opencode-go-catalog' }, runtime);
+      if (result.kind !== 'opencode-go-catalog') {
+        throw new Error('扩展未返回 OpenCode Go 模型列表');
+      }
+      return result.catalog;
+    },
     adoptProjection(projection) {
       remember(projection);
     },

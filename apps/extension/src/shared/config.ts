@@ -12,6 +12,7 @@ import {
   resolveLlmThinkingLevel,
 } from '@shinobu/text-translation';
 import type { LlmThinkingByModel } from '@shinobu/text-translation';
+import { isOpenCodeGoModelId } from './openCodeGo';
 
 export type ImageEngine = 'local' | 'gemini_app';
 export type GeminiAppAuthMode = 'browser_session' | 'cookies_permission';
@@ -70,6 +71,7 @@ function createDefaultLlmProfiles(): Record<LlmProvider, LlmProviderProfile> {
     minimax: createDefaultProviderProfile('minimax'),
     mimo: createDefaultProviderProfile('mimo'),
     openai: createDefaultProviderProfile('openai'),
+    opencode_go: createDefaultProviderProfile('opencode_go'),
     custom: createDefaultProviderProfile('custom'),
   };
 }
@@ -323,13 +325,9 @@ function normalizeProviderProfile(
     const modelSet = new Set(llmBuiltInProviderDefinitions[provider].models);
     const legacyModelPresetInput = migrateBuiltInModelPreset(provider, legacy?.modelPresetInput ?? '');
     const legacyModelFromLegacy = migrateBuiltInModelPreset(provider, legacy?.modelFromLegacy ?? '');
-    const candidatePreset = modelSet.has(modelPresetInput)
-      ? modelPresetInput
-      : legacy && modelSet.has(legacyModelPresetInput)
-        ? legacyModelPresetInput
-        : legacy && modelSet.has(legacyModelFromLegacy)
-          ? legacyModelFromLegacy
-          : defaults.modelPreset;
+    const candidatePreset = [modelPresetInput, legacyModelPresetInput, legacyModelFromLegacy].find((model) =>
+      provider === 'opencode_go' ? isOpenCodeGoModelId(model) : modelSet.has(model),
+    ) ?? defaults.modelPreset;
 
     const useCustomModel =
       provider === 'gemini'
@@ -402,6 +400,7 @@ export function normalizeSettings(value: unknown): ExtensionSettings {
     minimax: normalizeProviderProfile('minimax', rawProfiles.minimax, provider === 'minimax' ? legacy : null),
     mimo: normalizeProviderProfile('mimo', rawProfiles.mimo, provider === 'mimo' ? legacy : null),
     openai: normalizeProviderProfile('openai', rawProfiles.openai, provider === 'openai' ? legacy : null),
+    opencode_go: normalizeProviderProfile('opencode_go', rawProfiles.opencode_go, provider === 'opencode_go' ? legacy : null),
     custom: normalizeProviderProfile('custom', rawProfiles.custom, provider === 'custom' ? legacy : null),
   };
   const llmThinkingByModel = normalizeLlmThinkingByModel(raw.llmThinkingByModel);
@@ -534,7 +533,7 @@ export function validateSettings(settings: ExtensionSettings): string | null {
 
   const model = resolveLlmModel(settings);
   if (!model) {
-    return 'LLM 模型不能为空';
+    return settings.llmProvider === 'opencode_go' ? '请选择 OpenCode Go 模型' : 'LLM 模型不能为空';
   }
 
   const profile = settings.llmProfiles[settings.llmProvider];

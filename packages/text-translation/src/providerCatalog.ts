@@ -68,6 +68,12 @@ export const llmBuiltInProviderDefinitions: Record<
     models: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna'],
     defaultAuthMode: 'openai_oauth',
   },
+  opencode_go: {
+    label: 'OpenCode Go', webLabel: 'OpenCode Go',
+    baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+    models: [],
+    defaultAuthMode: 'api_key',
+  },
 };
 
 export const llmProviderOptions: Array<{

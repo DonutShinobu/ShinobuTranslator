@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createExtensionControlModule,
   CredentialDisclosureDeniedError,
@@ -34,7 +34,74 @@ function createModule(initialSettings: ExtensionSettings, authenticated = false)
   return createExtensionControlModule(configuration, access);
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('ExtensionControlModule', () => {
+  it('loads the Go workspace catalog once for concurrent authorized requests and filters non-text models', async () => {
+    const permissionsContains = vi.fn((_request: unknown, callback: (result: boolean) => void) => callback(true));
+    vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn() }, permissions: { contains: permissionsContains } });
+    const textModalities = { input: ['text', 'image/png'], output: ['text'] };
+    const fetchMock = vi.fn(async () => Response.json({
+      data: [
+        { id: 'grok-chat', name: 'Grok Chat', type: 'chat', modalities: textModalities, api: { responses: {} } },
+        { id: 'training-chat', type: 'chat', modalities: textModalities, go: { training: true } },
+        { id: 'sample-decision', type: 'decision', modalities: textModalities },
+        { id: 'text-embed', type: 'embedding', modalities: textModalities },
+        { id: 'image-chat', type: 'chat', modalities: { input: ['text'], output: ['image/png'] } },
+      ],
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const module = createModule({
+      ...defaultExtensionSettings,
+      llmProfiles: {
+        ...defaultExtensionSettings.llmProfiles,
+        opencode_go: { ...defaultExtensionSettings.llmProfiles.opencode_go, apiKey: 'oc_sk_catalog_test' },
+      },
+    });
+    const command = { kind: 'load-opencode-go-catalog' as const };
+    await expect(module.handle(command)).rejects.toBeInstanceOf(CredentialDisclosureDeniedError);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const first = module.handle(command, { canRevealApiKeys: true });
+    const second = module.handle(command, { canRevealApiKeys: true });
+    const expected = {
+      kind: 'opencode-go-catalog',
+      catalog: {
+        source: 'workspace',
+        models: [
+          { id: 'grok-chat', name: 'Grok Chat', trainsOnRequests: false },
+          { id: 'training-chat', name: 'training-chat', trainsOnRequests: true },
+        ],
+      },
+    };
+    await expect(Promise.all([first, second])).resolves.toEqual([expected, expected]);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      'https://opencode.ai/inference/go/v1/models',
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer oc_sk_catalog_test' },
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+      }),
+    );
+  });
+
+  it('keeps an incomplete public response distinguishable from an empty catalog and can refresh', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: 'metadata-unavailable' }] }))
+      .mockResolvedValueOnce(Response.json({ data: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const module = createModule(defaultExtensionSettings);
+    const command = { kind: 'load-opencode-go-catalog' as const };
+    await expect(module.handle(command, { canRevealApiKeys: true })).rejects.toThrow('完整的模型能力信息');
+    await expect(module.handle(command, { canRevealApiKeys: true })).resolves.toEqual({
+      kind: 'opencode-go-catalog',
+      catalog: { source: 'public', models: [] },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][1]?.headers).toBeUndefined();
+  });
+
   it('returns the initial configuration without waiting for provider status probes', async () => {
     vi.useFakeTimers();
     try {

@@ -31,6 +31,7 @@ import {
   LlmChatCompletionParseError,
   proxyApiKeyChatCompletions,
   resolveLlmChatCompletionsEndpoint,
+  resolveLlmProxyBaseUrl,
 } from "../llmProxy";
 import {
   openAiCodexResponsesEndpoint,
@@ -64,7 +65,7 @@ function getLlmProxyEndpoint(proxyConfig: LlmChatCompletionsProxyConfig): string
   if (proxyConfig.provider === 'openai' && proxyConfig.authMode === 'openai_oauth') {
     return openAiCodexResponsesEndpoint;
   }
-  return resolveLlmChatCompletionsEndpoint(proxyConfig.baseUrl);
+  return resolveLlmChatCompletionsEndpoint(resolveLlmProxyBaseUrl(proxyConfig));
 }
 
 function getLlmProxyErrorData(error: unknown): Record<string, unknown> {
@@ -113,7 +114,7 @@ export async function handleLlmChatCompletions(message: LlmChatMessage): Promise
   try {
     const data = proxyConfig.provider === 'openai' && proxyConfig.authMode === 'openai_oauth'
       ? await proxyOpenAiChatCompletions(message.body, proxyConfig)
-      : await proxyApiKeyChatCompletions(settings, proxyConfig, message.body);
+      : await proxyApiKeyChatCompletions(settings, proxyConfig, message.body, message.openCodeGoSessionId);
     await recordBackgroundDiagnosticLog(settings, {
       runId: message.diagnosticRunId,
       level: 'info',

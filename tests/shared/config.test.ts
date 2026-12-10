@@ -125,27 +125,7 @@ describe("built-in LLM catalog", () => {
       opencode_go: {
         label: "OpenCode Go",
         baseUrl: "https://opencode.ai/inference/go/openai/v1",
-        models: [
-          "deepseek-v4.1-flash",
-          "deepseek-v4-pro",
-          "glm-5.3",
-          "glm-5.3-flash",
-          "kimi-k3",
-          "kimi-k3.1-pro",
-          "kimi-k2.7-code",
-          "minimax-m3",
-          "minimax-m3.1-flash",
-          "mimo-v2.6-pro",
-          "mimo-v2.6-flash",
-          "qwen3.8-max",
-          "qwen3.8-flash",
-          "gpt-6-luna",
-          "claude-haiku-5-5",
-          "gemini-4-argon",
-          "longcat-2.5-free",
-          "hy4-flash-free",
-          "beam-free",
-        ],
+        models: [],
       },
     });
     expect(llmProviderOptions.map((option) => option.value)).toEqual([
@@ -315,16 +295,6 @@ describe.each([
     provider: 'doubao', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     models: ['doubao-seed-evolving', 'doubao-seed-2-1-pro-260915', 'doubao-seed-2-1-lite-260915', 'doubao-seed-2-1-turbo-260628'],
   },
-  {
-    provider: 'opencode_go', baseUrl: 'https://opencode.ai/inference/go/openai/v1',
-    models: [
-      'deepseek-v4.1-flash', 'deepseek-v4-pro', 'glm-5.3', 'glm-5.3-flash',
-      'kimi-k3', 'kimi-k3.1-pro', 'kimi-k2.7-code', 'minimax-m3',
-      'minimax-m3.1-flash', 'mimo-v2.6-pro', 'mimo-v2.6-flash', 'qwen3.8-max',
-      'qwen3.8-flash', 'gpt-6-luna', 'claude-haiku-5-5', 'gemini-4-argon',
-      'longcat-2.5-free', 'hy4-flash-free', 'beam-free',
-    ],
-  },
 ] as const)('$provider provider settings', ({ provider, baseUrl, models }) => {
   it("defaults to its first preset with API key auth and the fixed official endpoint", () => {
     const settings = normalizeSettings({ translator: "llm", llmProvider: provider });
@@ -366,6 +336,38 @@ describe.each([
       customBaseUrl: "https://custom.example/v1",
     });
     expect(normalizeSettings(settings)).toEqual(settings);
+  });
+});
+
+describe("OpenCode Go provider settings", () => {
+  it("uses the official endpoint without selecting a model automatically", () => {
+    const settings = normalizeSettings({ translator: "llm", llmProvider: "opencode_go" });
+    expect(settings.llmProfiles.opencode_go).toMatchObject({ authMode: "api_key", modelPreset: "" });
+    expect(resolveLlmBaseUrl(settings)).toBe("https://opencode.ai/inference/go/openai/v1");
+    expect(validateSettings(settings)).toBe("请选择 OpenCode Go 模型");
+  });
+
+  it("preserves a dynamically selected model ID without a live catalog", () => {
+    const settings = normalizeSettings({
+      translator: "llm",
+      llmProvider: "opencode_go",
+      llmProfiles: {
+        opencode_go: {
+          apiKey: "oc_sk_test",
+          modelPreset: "future-go-model",
+          customBaseUrl: "https://ignored.example/v1",
+        },
+      },
+    });
+    expect(normalizeSettings(settings)).toEqual(settings);
+    expect(validateSettings(settings)).toBeNull();
+    expect(toPipelineConfig(settings)).toMatchObject({
+      llmProvider: "opencode_go",
+      llmAuthMode: "api_key",
+      llmModel: "future-go-model",
+      llmBaseUrl: "https://opencode.ai/inference/go/openai/v1",
+      llmUseCustomModel: false,
+    });
   });
 });
 

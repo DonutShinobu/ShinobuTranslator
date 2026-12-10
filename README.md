@@ -154,7 +154,7 @@ Pixiv 漫画阅读模式与 GoMuRaw（`gomuraw.onl`、`gomuraw.wiki`、`gomuraw.
 | --- | --- |
 | 翻译服务 | 谷歌翻译或大模型翻译 |
 | 大模型提供商 | DeepSeek、Nano Banana、GLM、Kimi、MiniMax、MiMo、OpenAI、OpenCode Go、自定义提供商 |
-| 模型 | 可使用内置模型列表，也可填写自定义模型名 |
+| 模型 | 可使用预设列表，也可填写自定义模型名。OpenCode Go 在扩展里读取官方目录，保存 API Key 后显示当前工作区可用模型 |
 | 目标语言 | 简体中文或繁体中文 |
 | 处理模式 | 翻译、仅去字、排版原文 |
 | 调试选项 | 阶段耗时、排版调试、去字调试、日志下载 |

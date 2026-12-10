@@ -13,6 +13,7 @@ import {
 } from './restrictedResourceUrl';
 import { toErrorMessage } from './utils';
 import { isContentSessionId } from './contentSession';
+import { isOpenCodeGoSessionId } from './openCodeGo';
 import type {
   ExtensionControlCommand,
   ExtensionControlResult,
@@ -71,6 +72,7 @@ export type LlmChatCompletionsMessage = {
   body: LlmChatCompletionRequestBody;
   proxyConfig?: LlmChatCompletionsProxyConfig;
   diagnosticRunId?: string;
+  openCodeGoSessionId?: string;
 };
 
 type ImageTranslateMessageImage = {
@@ -373,7 +375,7 @@ function isExtensionControlRuntimeMessage(
     return false;
   }
   const command = value.command;
-  if (command.kind === 'read' || command.kind === 'prepare-execution') return true;
+  if (command.kind === 'read' || command.kind === 'prepare-execution' || command.kind === 'load-opencode-go-catalog') return true;
   if (command.kind === 'replace-settings') {
     return isRecord(command.settings) && typeof command.expectedRevision === 'number';
   }
@@ -435,6 +437,7 @@ function isLlmChatCompletionsMessage(value: Record<string, unknown>): value is L
     typeof value.body.model === 'string' &&
     Array.isArray(value.body.messages) &&
     value.body.messages.every(isLlmChatMessage) &&
+    (value.openCodeGoSessionId === undefined || isOpenCodeGoSessionId(value.openCodeGoSessionId)) &&
     (value.diagnosticRunId === undefined || typeof value.diagnosticRunId === 'string')
   );
 }

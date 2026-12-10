@@ -1,3 +1,4 @@
+import type { OpenCodeGoCatalog } from './openCodeGo';
 import type { PipelineConfig } from '@shinobu/image-pipeline';
 import type { SanitizedSettingsSnapshot } from '@shinobu/diagnostics';
 import type {
@@ -106,6 +107,7 @@ export type ExtensionInterfacePreferencesPatch = Partial<Pick<
 
 export type ExtensionControlCommand =
   | { kind: 'read' }
+  | { kind: 'load-opencode-go-catalog' }
   | {
       kind: 'replace-settings';
       settings: ExtensionSettingsProjection;
@@ -127,6 +129,7 @@ export type ExtensionControlCommand =
 
 export type ExtensionControlResult =
   | { kind: 'control-projection'; projection: ExtensionControlProjection }
+  | { kind: 'opencode-go-catalog'; catalog: OpenCodeGoCatalog }
   | { kind: 'api-key-disclosure'; provider: LlmProvider; apiKey: string }
   | { kind: 'execution-snapshot'; snapshot: ExtensionExecutionSnapshot };
 

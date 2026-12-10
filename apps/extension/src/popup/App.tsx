@@ -23,6 +23,7 @@ import {
   type LlmProvider,
 } from '../shared/config';
 import { getExtensionRuntime } from '../shared/extensionRuntime';
+import type { OpenCodeGoCatalog } from '../shared/openCodeGo';
 import {
   getLlmThinkingControl,
   llmThinkingCapabilityKey,
@@ -321,6 +322,7 @@ function SegmentedControl<T extends string>({
 type SelectOption<T extends string> = {
   value: T;
   label: string;
+  disabled?: boolean;
 };
 
 function SelectControl<T extends string>({
@@ -329,12 +331,14 @@ function SelectControl<T extends string>({
   onChange,
   disabled,
   ariaLabel,
+  placeholder,
 }: {
   options: SelectOption<T>[];
   value: T;
   onChange: (value: T) => void;
   disabled?: boolean;
   ariaLabel: string;
+  placeholder?: string;
 }) {
   return (
     <div className="select-root">
@@ -344,11 +348,16 @@ function SelectControl<T extends string>({
         disabled={disabled}
       >
         <SelectTrigger className="select-trigger" aria-label={ariaLabel}>
-          <SelectValue className="select-value" />
+          <SelectValue className="select-value" placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent className="select-menu rounded-md" position="popper" align="start" collisionPadding={8}>
           {options.map((option) => (
-            <SelectItem className="select-option rounded-concentric-[4px]" key={option.value} value={option.value}>
+            <SelectItem
+              className="select-option rounded-concentric-[4px]"
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+            >
               {option.label}
             </SelectItem>
           ))}
@@ -391,6 +400,10 @@ export function App() {
   const nextSaveShowsStatusRef = useRef(false);
   const saveRequestIdRef = useRef(0);
   const controlClientRef = useRef<ExtensionControlClient | null>(null);
+  const [openCodeGoCatalog, setOpenCodeGoCatalog] = useState<OpenCodeGoCatalog | null>(null);
+  const [openCodeGoCatalogPending, setOpenCodeGoCatalogPending] = useState(false);
+  const [openCodeGoCatalogError, setOpenCodeGoCatalogError] = useState('');
+  const [openCodeGoRefresh, setOpenCodeGoRefresh] = useState(0);
   const [apiKeyValues, setApiKeyValues] = useState<Partial<Record<LlmProvider, string>>>({});
   const [apiKeyEditVersion, setApiKeyEditVersion] = useState(0);
   const apiKeyValuesRef = useRef<Partial<Record<LlmProvider, string>>>({});
@@ -674,7 +687,36 @@ export function App() {
   const usesGeminiApi = usesGeminiApiImagePipeline(settings);
   const currentProviderModels =
     settings.llmProvider === 'custom' || usesGeminiApp ? [] : llmBuiltInProviderDefinitions[settings.llmProvider].models;
-  const builtInCustomModelPlaceholder = currentProviderModels[0] ?? currentProfile.modelPreset;
+  const showOpenCodeGoCatalog = settings.translator === 'llm' && settings.llmProvider === 'opencode_go';
+  const providerModelOptions: SelectOption<string>[] = showOpenCodeGoCatalog
+    ? (openCodeGoCatalog?.models ?? []).map(({ id, name, trainsOnRequests }) => ({
+        value: id,
+        label: trainsOnRequests ? `${name}（会用于训练）` : name,
+      }))
+    : currentProviderModels.map((model) => ({ value: model, label: model }));
+  const hasGoModelOptions = providerModelOptions.length > 0;
+  const missingGoModel = showOpenCodeGoCatalog && currentProfile.modelPreset
+    && !providerModelOptions.some(({ value }) => value === currentProfile.modelPreset);
+  if (missingGoModel) {
+    providerModelOptions.unshift({
+      value: currentProfile.modelPreset,
+      label: currentProfile.modelPreset,
+      disabled: true,
+    });
+  }
+  let openCodeGoCatalogStatus = '正在读取模型列表…';
+  if (openCodeGoCatalogError) {
+    openCodeGoCatalogStatus = openCodeGoCatalogError;
+  } else if (!openCodeGoCatalogPending && openCodeGoCatalog) {
+    const source = openCodeGoCatalog.source === 'public' ? '公开目录，填入 Key 后查看工作区可用模型' : '当前工作区目录';
+    openCodeGoCatalogStatus = !hasGoModelOptions
+      ? '当前目录没有可用的文本模型'
+      : source;
+    if (missingGoModel && !currentProfile.useCustomModel) {
+      openCodeGoCatalogStatus += '。所选模型未列出，请确认或重新选择';
+    }
+  }
+  const builtInCustomModelPlaceholder = providerModelOptions[0]?.value ?? currentProfile.modelPreset;
   const currentThinkingModel =
     settings.llmProvider !== 'custom' &&
     settings.llmProvider !== 'gemini' &&
@@ -881,6 +923,24 @@ export function App() {
   }, [loading, settings]);
 
   useEffect(() => {
+    if (loading || !showOpenCodeGoCatalog) return;
+    let active = true;
+    setOpenCodeGoCatalogPending(true);
+    setOpenCodeGoCatalogError('');
+    void getControlClient().loadOpenCodeGoCatalog()
+      .then((catalog) => {
+        if (active) setOpenCodeGoCatalog(catalog);
+      })
+      .catch((error: unknown) => {
+        if (active) setOpenCodeGoCatalogError(error instanceof Error ? error.message : '无法读取 OpenCode Go 模型列表');
+      })
+      .finally(() => {
+        if (active) setOpenCodeGoCatalogPending(false);
+      });
+    return () => { active = false; };
+  }, [loading, showOpenCodeGoCatalog, openCodeGoRefresh]);
+
+  useEffect(() => {
     const timeoutIds = llmProviderOptions.flatMap(({ value: provider }) => {
       const apiKey = apiKeyValuesRef.current[provider];
       if (!apiKeyDirtyRef.current[provider] || apiKey === undefined) return [];
@@ -893,6 +953,10 @@ export function App() {
             applyAccessProjection(projection);
             if (apiKeyValuesRef.current[provider] === apiKey) {
               apiKeyDirtyRef.current[provider] = false;
+              if (provider === 'opencode_go') {
+                setOpenCodeGoCatalog(null);
+                setOpenCodeGoRefresh((version) => version + 1);
+              }
               const hasPendingSave = Object.values(apiKeyDirtyRef.current).some(Boolean);
               if (!hasPendingSave) {
                 setStatus({
@@ -1357,13 +1421,11 @@ export function App() {
                           ) : (
                             <SelectControl
                               ariaLabel="模型名称"
-                              options={currentProviderModels.map((model) => ({
-                                value: model,
-                                label: model,
-                              }))}
+                              options={providerModelOptions}
                               value={currentProfile.modelPreset}
+                              placeholder={showOpenCodeGoCatalog ? '请选择模型' : undefined}
                               onChange={(modelPreset) => updateActiveLlmProfile({ modelPreset })}
-                              disabled={loading}
+                              disabled={loading || (showOpenCodeGoCatalog && !hasGoModelOptions)}
                             />
                           )}
                           <Label
@@ -1378,6 +1440,20 @@ export function App() {
                             <span>自定义</span>
                           </Label>
                         </div>
+                        {showOpenCodeGoCatalog ? (
+                          <div className="opencode-catalog-row">
+                            <span role="status">{openCodeGoCatalogStatus}</span>
+                            <Button
+                              variant="ghost"
+                              className="oauth-action"
+                              type="button"
+                              disabled={openCodeGoCatalogPending}
+                              onClick={() => setOpenCodeGoRefresh((version) => version + 1)}
+                            >
+                              刷新模型列表
+                            </Button>
+                          </div>
+                        ) : null}
                       </div>
                       {currentThinkingModel && currentThinkingControl && currentThinkingLevel ? (
                         <div className="field thinking-field">

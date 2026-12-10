@@ -6,6 +6,10 @@ import { createImageTranslationExecutionModule } from '../../../apps/extension/s
 import { createImageTranslationExecutionArbiter } from '../../../apps/extension/src/content/core/translation/imageTranslationExecutionArbiter';
 import { prepareExecutionFromSettings } from '../core/executionPreparation';
 
+const legacyDialogSelector = '[aria-labelledby="modal-header"][role="dialog"]';
+const modernDialogSelector = '[role="dialog"][data-slot="xds-modal-surface"][data-open]';
+const modernActiveSlideSelector = '[role="list"] > [role="listitem"]:not([inert]):not([aria-hidden="true"])';
+
 describe('twitterAdapter.createUiAnchor', () => {
   type Rect = {
     left: number;
@@ -27,7 +31,7 @@ describe('twitterAdapter.createUiAnchor', () => {
     vi.unstubAllGlobals();
   });
 
-  function createHarness(controlSpecs: ControlSpec[]) {
+  function createHarness(controlSpecs: ControlSpec[], dialogSelector = legacyDialogSelector) {
     let nextFrameId = 1;
     const frames = new Map<number, FrameRequestCallback>();
     let resizeCallback: ResizeObserverCallback | null = null;
@@ -53,6 +57,18 @@ describe('twitterAdapter.createUiAnchor', () => {
         child.isConnected = this.isConnected;
         this.children.push(child);
         return child;
+      }
+
+      get firstElementChild() {
+        return this.children[0] ?? null;
+      }
+
+      remove(): void {
+        if (!this.parentElement) return;
+        const siblings = this.parentElement.children;
+        siblings.splice(siblings.indexOf(this), 1);
+        this.parentElement = null;
+        this.isConnected = false;
       }
 
       contains(node: unknown): boolean {
@@ -155,7 +171,7 @@ describe('twitterAdapter.createUiAnchor', () => {
       height: 863,
     });
     dialog.appendChild(image);
-    image.closest.mockReturnValue(dialog);
+    image.closest.mockImplementation((selector: string) => selector.includes(dialogSelector) ? dialog : null);
 
     const controls = controlSpecs.map(spec => new FakeButton(
       spec.label,
@@ -179,6 +195,7 @@ describe('twitterAdapter.createUiAnchor', () => {
     vi.stubGlobal('cancelAnimationFrame', (id: number) => {
       frames.delete(id);
     });
+    vi.stubGlobal('location', { pathname: '/alice/status/123/photo/1' });
     vi.stubGlobal('window', {
       getComputedStyle: vi.fn(() => ({
         display: 'block',
@@ -215,6 +232,7 @@ describe('twitterAdapter.createUiAnchor', () => {
 
     return {
       anchor,
+      dialog,
       controls,
       addNativeControl,
       flushNextFrame,
@@ -227,6 +245,15 @@ describe('twitterAdapter.createUiAnchor', () => {
       triggerResize() {
         resizeCallback?.([], {} as ResizeObserver);
       },
+      removeOverlay() {
+        const overlay = anchor.appendChild(new FakeElement());
+        overlay.remove();
+        mutationCallback?.(
+          [{ target: anchor, removedNodes: [overlay] } as unknown as MutationRecord],
+          {} as MutationObserver,
+        );
+      },
+      hasScheduledFrame: () => frames.size > 0,
       resizeDisconnect,
       mutationDisconnect,
     };
@@ -341,11 +368,15 @@ describe('twitterAdapter.createUiAnchor', () => {
     expect(harness.anchor.dataset.positionSource).toBe('native-control');
   });
 
-  it('falls back to the dialog corner when no credible native control exists', () => {
-    const harness = createHarness([closeControl]);
+  it.each([
+    ['legacy', legacyDialogSelector],
+    ['XDS', modernDialogSelector],
+  ])('falls back to the %s dialog corner when no credible native control exists', (_, selector) => {
+    const harness = createHarness([closeControl], selector);
 
     harness.flushNextFrame();
 
+    expect(harness.anchor.parentElement).toBe(harness.dialog);
     expect(harness.anchor.style).toMatchObject({
       left: 'auto',
       right: '16px',
@@ -353,14 +384,76 @@ describe('twitterAdapter.createUiAnchor', () => {
     });
     expect(harness.anchor.dataset.positionSource).toBe('fallback');
   });
+
+  it('removes the empty XDS anchor and releases its position tracking on unmount', () => {
+    const harness = createHarness([closeControl], modernDialogSelector);
+
+    expect(harness.hasScheduledFrame()).toBe(true);
+    harness.removeOverlay();
+
+    expect(harness.anchor.parentElement).toBeNull();
+    expect(harness.hasScheduledFrame()).toBe(false);
+    expect(harness.resizeDisconnect).toHaveBeenCalledOnce();
+    expect(harness.mutationDisconnect).toHaveBeenCalledOnce();
+  });
 });
 
 describe('twitterAdapter.observe', () => {
+  class FakeElement {
+    readonly nodeType = 1;
+    readonly tagName = 'DIV';
+    readonly children: FakeElement[] = [];
+
+    constructor(
+      private readonly attributes: Record<string, string> = {},
+      readonly parentElement: FakeElement | null = null,
+    ) {
+      parentElement?.children.push(this);
+    }
+
+    getAttributeNames() {
+      return Object.keys(this.attributes);
+    }
+
+    get childNodes() {
+      return this.children;
+    }
+
+    getAttribute(name: string) {
+      return this.attributes[name] ?? null;
+    }
+
+    hasAttribute(name: string) {
+      return name in this.attributes;
+    }
+
+    matches(selector: string) {
+      return selector.split(',').some(part => {
+        const attributes = [...part.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/gu)];
+        return attributes.length > 0 && attributes.every(([, name, value]) => (
+          value === undefined ? this.hasAttribute(name) : this.getAttribute(name) === value
+        ));
+      });
+    }
+
+    closest(selector: string): FakeElement | null {
+      return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null;
+    }
+
+    querySelector(selector: string): FakeElement | null {
+      for (const child of this.children) {
+        const match = child.matches(selector) ? child : child.querySelector(selector);
+        if (match) return match;
+      }
+      return null;
+    }
+  }
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('resyncs when X reuses the photo viewer image for another source', () => {
+  it('resyncs for a body-level XDS viewer even when the legacy layers root exists', () => {
     let mutationCallback: MutationCallback | null = null;
     const observe = vi.fn();
     const disconnect = vi.fn();
@@ -381,35 +474,59 @@ describe('twitterAdapter.observe', () => {
     const removeEventListener = vi.fn();
 
     vi.stubGlobal('MutationObserver', FakeMutationObserver);
-    const body = {};
+    const body = new FakeElement();
+    const layers = new FakeElement({ id: 'layers' }, body);
+    const portal = new FakeElement({}, body);
+    const surfaceAttributes: Record<string, string> = {
+      role: 'dialog',
+      'data-slot': 'xds-modal-surface',
+      'data-open': '',
+    };
+    const surface = new FakeElement(surfaceAttributes, portal);
+    const slide = new FakeElement({ role: 'listitem' }, surface);
+    class FakeImageElement extends FakeElement {
+      readonly src = 'https://pbs.twimg.com/media/modern-first?format=jpg&name=large';
+    }
+    const image = new FakeImageElement({}, slide);
+    vi.stubGlobal('Element', FakeElement);
+    vi.stubGlobal('HTMLElement', FakeElement);
+    vi.stubGlobal('HTMLImageElement', FakeImageElement);
     vi.stubGlobal('document', {
-      querySelector: vi.fn(() => null),
+      querySelector: (selector: string) => selector === '#layers' ? layers : null,
       body,
     });
+    vi.stubGlobal('location', { pathname: '/alice/status/123/photo/1' });
     vi.stubGlobal('history', { pushState, replaceState });
     vi.stubGlobal('window', { addEventListener, removeEventListener });
 
     const onChange = vi.fn();
     const dispose = twitterAdapter.observe(onChange);
 
-    expect(observe).toHaveBeenCalledWith(body, {
+    expect(observe).toHaveBeenCalledWith(body, expect.objectContaining({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['src', 'srcset'],
-    });
+      attributeFilter: expect.arrayContaining(['src', 'srcset', 'data-open', 'inert', 'aria-hidden']),
+    }));
 
     expect(mutationCallback).not.toBeNull();
-    (mutationCallback as unknown as MutationCallback)(
-      [{
-        type: 'attributes',
-        attributeName: 'src',
-        target: {},
-      } as MutationRecord],
-      {} as MutationObserver,
-    );
+    const mutations = mutationCallback as unknown as MutationCallback;
+    const notify = (record: object) => mutations([record as MutationRecord], {} as MutationObserver);
 
+    notify({ type: 'attributes', target: layers, attributeName: 'data-open' });
+    expect(onChange).not.toHaveBeenCalled();
+    notify({ type: 'childList', target: body, addedNodes: [portal], removedNodes: [] });
     expect(onChange).toHaveBeenCalledOnce();
+    notify({ type: 'attributes', target: image, attributeName: 'src' });
+    notify({ type: 'attributes', target: slide, attributeName: 'inert' });
+    notify({ type: 'attributes', target: slide, attributeName: 'aria-hidden' });
+    delete surfaceAttributes['data-open'];
+    notify({ type: 'attributes', target: surface, attributeName: 'data-open' });
+    surfaceAttributes['data-open'] = '';
+    notify({ type: 'attributes', target: surface, attributeName: 'data-open' });
+    notify({ type: 'childList', target: body, addedNodes: [], removedNodes: [portal] });
+    expect(onChange).toHaveBeenCalledTimes(7);
+
     dispose();
     expect(disconnect).toHaveBeenCalledOnce();
   });
@@ -417,7 +534,7 @@ describe('twitterAdapter.observe', () => {
   it('does not resync for the source mutation made when applying a translation', () => {
     let mutationCallback: MutationCallback | null = null;
 
-    class FakeImageElement {
+    class FakeImageElement extends FakeElement {
       src = '';
       previousElementSibling = null;
       setAttribute = vi.fn();
@@ -433,6 +550,8 @@ describe('twitterAdapter.observe', () => {
       takeRecords = vi.fn(() => []);
     }
 
+    vi.stubGlobal('Element', FakeElement);
+    vi.stubGlobal('HTMLElement', FakeElement);
     vi.stubGlobal('HTMLImageElement', FakeImageElement);
     vi.stubGlobal('MutationObserver', FakeMutationObserver);
     vi.stubGlobal('document', {
@@ -450,7 +569,8 @@ describe('twitterAdapter.observe', () => {
 
     const onChange = vi.fn();
     const dispose = twitterAdapter.observe(onChange);
-    const element = new FakeImageElement();
+    const dialog = new FakeElement({ role: 'dialog', 'aria-labelledby': 'modal-header' });
+    const element = new FakeImageElement({}, dialog);
 
     twitterAdapter.applyImage(
       {
@@ -478,6 +598,99 @@ describe('twitterAdapter.observe', () => {
 describe('twitterAdapter.findImages', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  function createModernViewer() {
+    const rect = { left: 0, right: 1000, top: 0, bottom: 800, width: 1000, height: 800 };
+
+    class FakeImageElement {
+      private readonly attributes = new Map<string, string>();
+      readonly currentSrc = '';
+
+      constructor(readonly src: string) {}
+
+      getBoundingClientRect = () => rect;
+      getAttribute = (name: string) => this.attributes.get(name) ?? null;
+      hasAttribute = (name: string) => this.attributes.has(name);
+      setAttribute = (name: string, value: string) => this.attributes.set(name, value);
+    }
+
+    const images = [
+      new FakeImageElement('https://pbs.twimg.com/media/modern-first?format=jpg&name=large'),
+      new FakeImageElement('https://pbs.twimg.com/media/modern-second?format=png&name=large'),
+    ];
+    const slides = images.map(image => ({
+      contains: (element: unknown) => element === image,
+      querySelector: (selector: string) => selector === 'img' ? image : null,
+      querySelectorAll: (selector: string) => selector === 'img' ? [image] : [],
+    }));
+    const state = {
+      pathname: '/alice/status/123/photo/1',
+      open: true,
+      activeSlide: 0,
+    };
+    const dialog = {
+      contains: (element: unknown) => images.includes(element as FakeImageElement),
+      getBoundingClientRect: () => rect,
+      matches: (selector: string) => state.open && selector === modernDialogSelector,
+      querySelector: (selector: string) => (
+        selector === modernActiveSlideSelector ? slides[state.activeSlide] ?? null : null
+      ),
+      querySelectorAll: (selector: string) => {
+        if (selector === 'img') return images;
+        if (selector === `${modernActiveSlideSelector} img`) return images.slice(state.activeSlide, state.activeSlide + 1);
+        return [];
+      },
+    };
+
+    vi.stubGlobal('location', state);
+    vi.stubGlobal('HTMLImageElement', FakeImageElement);
+    vi.stubGlobal('document', {
+      // A previous or next slide can still cover the viewport center during a transition.
+      elementFromPoint: () => images[(state.activeSlide + 1) % images.length],
+      querySelectorAll: (selector: string) => (
+        state.open && selector === modernDialogSelector ? [dialog] : []
+      ),
+    });
+    vi.stubGlobal('window', {
+      innerWidth: rect.width,
+      innerHeight: rect.height,
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+    });
+
+    return { images, state };
+  }
+
+  it('selects the active XDS slide while a neighboring slide crosses the viewport center', () => {
+    const { images, state } = createModernViewer();
+
+    expect(twitterAdapter.findImages()).toEqual([expect.objectContaining({
+      element: images[0],
+      key: 'status:123::https://pbs.twimg.com/media/modern-first?format=jpg',
+      preferPageImage: true,
+    })]);
+
+    state.activeSlide = 1;
+    state.pathname = '/alice/status/123/photo/2';
+    expect(twitterAdapter.findImages()).toEqual([expect.objectContaining({
+      element: images[1],
+      key: 'status:123::https://pbs.twimg.com/media/modern-second?format=png',
+    })]);
+  });
+
+  it('skips XDS surfaces off the photo route, when closed, and when no slide is active', () => {
+    const { state } = createModernViewer();
+
+    state.pathname = '/alice/status/123';
+    expect(twitterAdapter.findImages()).toEqual([]);
+
+    state.pathname = '/alice/status/123/photo/1';
+    state.open = false;
+    expect(twitterAdapter.findImages()).toEqual([]);
+
+    state.open = true;
+    state.activeSlide = -1;
+    expect(twitterAdapter.findImages()).toEqual([]);
   });
 
   it('keeps display state separate when equal-sized carousel images swap into view', async () => {
@@ -766,6 +979,83 @@ describe('twitterAdapter.findImages', () => {
 describe('twitterAdapter.getTranslationContext', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('reads the current XDS post and its quote without using another post from the viewer', () => {
+    const bodySelector = 'div[dir="auto"].whitespace-pre-wrap';
+    const quoteSelector = '[data-slot="embedded-tweet-frame"]';
+    const currentBody = {
+      innerText: '当前推文正文',
+      closest: (selector: string) => selector === 'article' ? currentTweet : null,
+    };
+    const quotedBody = { innerText: '引用推文正文' };
+    const unrelatedBody = {
+      innerText: '不应选取的回复',
+      closest: (selector: string) => selector === 'article' ? unrelatedTweet : null,
+    };
+
+    const quote = {
+      contains: (element: unknown) => element === quotedBody || element === quotedLink,
+      querySelector: (selector: string) => selector.includes(bodySelector) ? quotedBody : null,
+    };
+    const quotedLink = {
+      href: 'https://x.com/quoted/status/456',
+      closest: (selector: string) => selector.includes(quoteSelector) ? quote : null,
+    };
+    const currentTweet = {
+      closest: () => null,
+      matches: () => false,
+      querySelectorAll: (selector: string) => {
+        if (selector.includes(bodySelector)) return [currentBody, quotedBody];
+        if (selector.includes(quoteSelector)) return [quote];
+        if (selector === 'a[href$="/status/123"]') return [currentLink];
+        if (selector === 'a[href$="/status/456"]') return [quotedLink];
+        return [];
+      },
+    };
+    const currentLink = {
+      href: 'https://x.com/alice/status/123',
+      closest: (selector: string) => selector === 'article' ? currentTweet : null,
+    };
+    const unrelatedTweet = {
+      closest: () => null,
+      matches: () => false,
+      querySelectorAll: (selector: string) => {
+        if (selector.includes(bodySelector)) return [unrelatedBody];
+        if (selector === 'a[href$="/status/789"]') return [unrelatedLink];
+        return [];
+      },
+    };
+    const unrelatedLink = {
+      href: 'https://x.com/reply/status/789',
+      closest: (selector: string) => selector === 'article' ? unrelatedTweet : null,
+    };
+    const dialog = {
+      matches: (selector: string) => selector === modernDialogSelector,
+      querySelector: (selector: string) => selector === 'article' ? unrelatedTweet : null,
+      querySelectorAll: (selector: string) => selector === 'article' ? [unrelatedTweet] : [],
+    };
+    const image = {
+      closest: (selector: string) => selector.includes(modernDialogSelector) ? dialog : null,
+    } as unknown as HTMLImageElement;
+
+    vi.stubGlobal('location', { pathname: '/alice/status/123/photo/1' });
+    vi.stubGlobal('document', {
+      querySelectorAll: (selector: string) => selector === 'article' ? [unrelatedTweet, currentTweet] : [],
+    });
+
+    expect(twitterAdapter.getTranslationContext?.({
+      element: image,
+      key: 'status:123::https://pbs.twimg.com/media/modern-first?format=jpg',
+      originalUrl: 'https://pbs.twimg.com/media/modern-first?format=jpg',
+    })).toEqual({
+      status: 'available',
+      context: {
+        source: 'x_tweet',
+        currentTweetText: '当前推文正文',
+        quotedTweetText: '引用推文正文',
+      },
+    });
   });
 
   it('captures the current and quoted tweet bodies from the photo dialog', () => {

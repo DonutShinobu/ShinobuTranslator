@@ -3,8 +3,15 @@ import type {
   SiteAdapter,
 } from '../core/types';
 const imageDialogSelector = '[aria-labelledby="modal-header"][role="dialog"]';
+const modernDialogSurfaceSelector = '[role="dialog"][data-slot="xds-modal-surface"]';
+const modernDialogSelector = `${modernDialogSurfaceSelector}[data-open]`;
+const anyPhotoDialogSelector = `${imageDialogSelector}, ${modernDialogSurfaceSelector}`;
+const activeSlideSelector = '[role="list"] > [role="listitem"]:not([inert]):not([aria-hidden="true"])';
+const anchorSelector = '[data-mt-x-photo-anchor]';
 const quotedTweetCardSelector = '[role="link"]:has([data-testid="Tweet-User-Avatar"])';
 const quotedTweetMediaSelector = '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], video';
+const embeddedTweetSelector = '[data-slot="embedded-tweet-frame"]';
+const modernTweetBodySelector = 'div[dir="auto"].whitespace-pre-wrap';
 const originalSrcAttr = 'data-mt-original-src';
 const maxTweetContextCacheEntries = 50;
 const pendingAppliedSources = new WeakMap<HTMLImageElement, string>();
@@ -46,6 +53,12 @@ function normalizeImageKey(rawUrl: string): string {
 function readStatusId(rawPathOrUrl: string): string | null {
   const match = /\/status\/(\d+)(?:\/|$)/u.exec(rawPathOrUrl);
   return match?.[1] ?? null;
+}
+
+function readPhotoStatusId(): string | null {
+  return typeof location === 'undefined'
+    ? null
+    : /\/status\/(\d+)\/photo\/\d+\/?$/u.exec(location.pathname)?.[1] ?? null;
 }
 
 function getTweetIdentity(dialog: HTMLElement, originalUrl = ''): string {
@@ -98,12 +111,13 @@ function readTweetBody(element: HTMLElement): string {
 
 function getTranslationContextFromTweet(
   tweet: HTMLElement,
+  modern = false,
 ): ImageTranslationContextResolution {
   const bodies = Array.from(
-    tweet.querySelectorAll<HTMLElement>('[data-testid="tweetText"]'),
+    tweet.querySelectorAll<HTMLElement>(modern ? modernTweetBodySelector : '[data-testid="tweetText"]'),
   );
   const quoteCards = Array.from(
-    tweet.querySelectorAll<HTMLElement>(quotedTweetCardSelector),
+    tweet.querySelectorAll<HTMLElement>(modern ? embeddedTweetSelector : quotedTweetCardSelector),
   );
   let currentTweetText = '';
   let quotedTweetText: string | undefined;
@@ -116,14 +130,15 @@ function getTranslationContextFromTweet(
       }
       continue;
     }
-    if (!currentTweetText) {
+    if (!currentTweetText && (!modern || body.closest('article') === tweet)) {
       currentTweetText = text;
     }
   }
 
   for (const quoteCard of quoteCards) {
     const hasReadableBody = bodies.some(body => quoteCard.contains(body));
-    if (!hasReadableBody && !quoteCard.querySelector(quotedTweetMediaSelector)) {
+    const mediaSelector = modern ? 'img[src*="pbs.twimg.com/media/"], video' : quotedTweetMediaSelector;
+    if (!hasReadableBody && !quoteCard.querySelector(mediaSelector)) {
       return { status: 'unavailable' as const };
     }
     quotedTweetText ??= '';
@@ -140,6 +155,26 @@ function getTranslationContextFromTweet(
       ...(quotedTweetText === undefined ? {} : { quotedTweetText }),
     },
   };
+}
+
+function findModernTweet(root: Document | HTMLElement, statusId: string): HTMLElement | null {
+  const statusPath = `/status/${statusId}`;
+  for (const tweet of root.querySelectorAll<HTMLElement>('article')) {
+    if (tweet.closest(embeddedTweetSelector)) continue;
+    if (tweet.parentElement?.getAttribute('data-href')?.endsWith(statusPath)) return tweet;
+
+    const permalinks = tweet.querySelectorAll<HTMLAnchorElement>(`a[href$="${statusPath}"]`);
+    for (const permalink of permalinks) {
+      if (
+        permalink.closest('article') === tweet
+        && !permalink.closest(embeddedTweetSelector)
+        && !permalink.closest(modernTweetBodySelector)
+      ) {
+        return tweet;
+      }
+    }
+  }
+  return null;
 }
 
 function getTranslationContextFromDialog(
@@ -209,6 +244,18 @@ function resolveLiveTweetContext(
   tweetIdentity: string | null,
   originalUrl: string,
 ): ImageTranslationContextResolution {
+  const statusId = readStatusIdFromTweetIdentity(tweetIdentity);
+  if (statusId && dialog?.matches?.(modernDialogSelector)) {
+    const sidebarTweet = findModernTweet(dialog, statusId);
+    const sidebarResolution = sidebarTweet && getTranslationContextFromTweet(sidebarTweet, true);
+    if (sidebarResolution && sidebarResolution.status !== 'unavailable') return sidebarResolution;
+
+    const timelineTweet = findModernTweet(document, statusId);
+    return timelineTweet && timelineTweet !== sidebarTweet
+      ? getTranslationContextFromTweet(timelineTweet, true)
+      : { status: 'unavailable' };
+  }
+
   if (dialog) {
     const dialogResolution = getTranslationContextFromDialog(dialog);
     if (dialogResolution.status !== 'unavailable') {
@@ -254,13 +301,27 @@ function readTweetIdentityFromImageKey(key: string): string | null {
   return separatorIndex > 0 ? key.slice(0, separatorIndex) : null;
 }
 
-function findPhotoDialog(): HTMLElement | null {
-  const dialogs = Array.from(document.querySelectorAll<HTMLElement>(imageDialogSelector));
-  for (const dialog of dialogs) {
+function findPhotoTarget(): { dialog: HTMLElement; image: HTMLImageElement } | null {
+  if (readPhotoStatusId()) {
+    for (const dialog of document.querySelectorAll<HTMLElement>(modernDialogSelector)) {
+      if (!isVisibleElement(dialog)) continue;
+      const slide = dialog.querySelector<HTMLElement>(activeSlideSelector);
+      const image = slide && Array.from(slide.querySelectorAll<HTMLImageElement>('img')).find(isDialogMediaImage);
+      if (image) return { dialog, image };
+    }
+  }
+
+  for (const dialog of document.querySelectorAll<HTMLElement>(imageDialogSelector)) {
     if (!isVisibleElement(dialog)) continue;
-    if (findCurrentImage(dialog)) return dialog;
+    const image = findCurrentImage(dialog);
+    if (image) return { dialog, image };
   }
   return null;
+}
+
+function getPhotoDialog(image: HTMLImageElement): HTMLElement | null {
+  return image.closest<HTMLElement>(imageDialogSelector)
+    ?? (readPhotoStatusId() ? image.closest<HTMLElement>(modernDialogSelector) : null);
 }
 
 function findCurrentImage(dialog: HTMLElement): HTMLImageElement | null {
@@ -373,6 +434,24 @@ function isExtensionSourceMutation(mutation: MutationRecord): boolean {
   return mutation.target.src === pendingSource;
 }
 
+function isPhotoViewerMutation(mutation: MutationRecord): boolean {
+  const target = mutation.target;
+  if (!(target instanceof HTMLElement) || target.closest(anchorSelector)) return false;
+  if (mutation.type === 'attributes') {
+    return !!target.closest(anyPhotoDialogSelector) && !isExtensionSourceMutation(mutation);
+  }
+
+  if (target.closest(anyPhotoDialogSelector)) {
+    return [...mutation.addedNodes, ...mutation.removedNodes].some(
+      node => !(node instanceof HTMLElement && node.matches(anchorSelector)),
+    );
+  }
+  return [...mutation.addedNodes, ...mutation.removedNodes].some(node => (
+    node instanceof HTMLElement
+    && (node.matches(anyPhotoDialogSelector) || !!node.querySelector(anyPhotoDialogSelector))
+  ));
+}
+
 const anchoredVerticalGapPx = 8;
 const fallbackHostInsetPx = 16;
 const topControlBandHeightPx = 96;
@@ -483,10 +562,9 @@ export const twitterAdapter: SiteAdapter = {
   },
 
   findImages() {
-    const dialog = findPhotoDialog();
-    if (!dialog) return [];
-    const image = findCurrentImage(dialog);
-    if (!image) return [];
+    const target = findPhotoTarget();
+    if (!target) return [];
+    const { dialog, image } = target;
     const originalUrl = readImageOriginalUrl(image);
     if (!originalUrl) return [];
     const tweetIdentity = getTweetIdentity(dialog, originalUrl);
@@ -500,7 +578,7 @@ export const twitterAdapter: SiteAdapter = {
   },
 
   getTranslationContext(target) {
-    const dialog = target.element.closest(imageDialogSelector) as HTMLElement | null;
+    const dialog = getPhotoDialog(target.element);
     const tweetIdentity = readTweetIdentityFromImageKey(target.key)
       ?? (dialog ? getTweetIdentity(dialog, target.originalUrl) : null);
     const liveResolution = resolveLiveTweetContext(
@@ -520,8 +598,9 @@ export const twitterAdapter: SiteAdapter = {
   },
 
   createUiAnchor(target) {
-    const dialog = target.element.closest(imageDialogSelector) as HTMLElement | null;
+    const dialog = getPhotoDialog(target.element);
     const anchor = document.createElement('div');
+    anchor.dataset.mtXPhotoAnchor = '';
     anchor.dataset.theme = 'dark';
     anchor.dataset.positionSource = 'fallback';
     anchor.style.cssText = `position:absolute; right:${fallbackHostInsetPx}px; top:${fallbackHostInsetPx}px; z-index:1000;`;
@@ -583,6 +662,12 @@ export const twitterAdapter: SiteAdapter = {
       const resizeObserver = new ResizeObserver(scheduleReposition);
       resizeObserver.observe(dialog);
       const mutationObserver = new MutationObserver((mutations) => {
+        if (mutations.some(mutation => mutation.target === anchor && mutation.removedNodes.length > 0)
+          && !anchor.firstElementChild) {
+          cleanup();
+          anchor.remove();
+          return;
+        }
         if (mutations.some(mutation => !anchor.contains(mutation.target))) {
           scheduleReposition();
         }
@@ -619,29 +704,15 @@ export const twitterAdapter: SiteAdapter = {
   },
 
   observe(onChange) {
-    const root = document.querySelector('#layers') ?? document.body;
     const observer = new MutationObserver((mutations) => {
-      let shouldSync = false;
-      for (const mutation of mutations) {
-        if (mutation.type === 'childList') {
-          shouldSync = true;
-          continue;
-        }
-        if (
-          mutation.type === 'attributes'
-          && (mutation.attributeName === 'src' || mutation.attributeName === 'srcset')
-          && !isExtensionSourceMutation(mutation)
-        ) {
-          shouldSync = true;
-        }
-      }
-      if (shouldSync) onChange();
+      // Check every record so extension-written sources are consumed even when another record already needs a scan.
+      if (mutations.filter(isPhotoViewerMutation).length > 0) onChange();
     });
-    observer.observe(root, {
+    observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['src', 'srcset'],
+      attributeFilter: ['src', 'srcset', 'data-open', 'inert', 'aria-hidden'],
     });
 
     const origPush = history.pushState;

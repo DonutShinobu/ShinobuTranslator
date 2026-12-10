@@ -4,6 +4,7 @@ import {
   detectBuiltInProviderByBaseUrl,
   getDefaultModelPreset,
   isBuiltInProvider,
+  isLegacyBuiltInModelPreset,
   isLlmProvider,
   llmBuiltInProviderDefinitions,
   llmProviderOptions,
@@ -17,7 +18,7 @@ import { isOpenCodeGoModelId } from './openCodeGo';
 export type ImageEngine = 'local' | 'gemini_app';
 export type GeminiAppAuthMode = 'browser_session' | 'cookies_permission';
 export type GeminiAppModel = 'nano_banana_2' | 'nano_banana_pro';
-export type GeminiImageModel = GeminiAppModel | 'nano_banana_2_1' | 'nano_banana_2_lite';
+export type GeminiImageModel = GeminiAppModel | 'nano_banana_2_1' | 'nano_banana_2_lite' | 'nano_banana_3';
 
 export const extensionSettingsStorageKey = 'mangaTranslate.settings';
 export const extensionControlStateStorageKey = 'mangaTranslate.extensionControlState';
@@ -85,6 +86,7 @@ export const geminiAppModelOptions: Array<{ value: GeminiAppModel; label: string
 ];
 
 export const geminiApiModelOptions: Array<{ value: GeminiImageModel; label: string }> = [
+  { value: 'nano_banana_3', label: 'Nano Banana 3' },
   { value: 'nano_banana_2_1', label: 'Nano Banana 2.1' },
   { value: 'nano_banana_2', label: 'Nano Banana 2' },
   { value: 'nano_banana_2_lite', label: 'Nano Banana 2 Lite' },
@@ -208,6 +210,9 @@ function normalizeGeminiAppAuthMode(): GeminiAppAuthMode {
 }
 
 function normalizeGeminiImageModel(value: unknown): GeminiImageModel {
+  if (value === 'nano_banana_3' || value === 'nano-banana-3' || value === 'gemini-nano-banana-3') {
+    return 'nano_banana_3';
+  }
   if (value === 'nano_banana_2_1' || value === 'nano-banana-2.1' || value === 'gemini-nano-banana-2.1') {
     return 'nano_banana_2_1';
   }
@@ -236,6 +241,7 @@ export function getGeminiAppModelLabel(model: GeminiImageModel): string {
 }
 
 export function resolveGeminiApiImageModel(model: GeminiImageModel): string {
+  if (model === 'nano_banana_3') return 'gemini-nano-banana-3';
   if (model === 'nano_banana_2_1') return 'gemini-nano-banana-2.1';
   if (model === 'nano_banana_2_lite') return 'gemini-3.1-flash-lite-image';
   return model === 'nano_banana_2' ? 'gemini-3.1-flash-image' : 'gemini-3-pro-image';
@@ -322,20 +328,22 @@ function normalizeProviderProfile(
   }
 
   if (isBuiltInProvider(provider)) {
-    const modelSet = new Set(llmBuiltInProviderDefinitions[provider].models);
+    const models = llmBuiltInProviderDefinitions[provider].models;
     const legacyModelPresetInput = migrateBuiltInModelPreset(provider, legacy?.modelPresetInput ?? '');
     const legacyModelFromLegacy = migrateBuiltInModelPreset(provider, legacy?.modelFromLegacy ?? '');
-    const candidatePreset = [modelPresetInput, legacyModelPresetInput, legacyModelFromLegacy].find((model) =>
-      provider === 'opencode_go' ? isOpenCodeGoModelId(model) : modelSet.has(model),
-    ) ?? defaults.modelPreset;
+    const candidatePreset = [modelPresetInput, legacyModelPresetInput, legacyModelFromLegacy]
+      .find((model) => provider === 'opencode_go'
+        ? isOpenCodeGoModelId(model)
+        : models.includes(model) || isLegacyBuiltInModelPreset(provider, model))
+      ?? defaults.modelPreset;
 
     const useCustomModel =
       provider === 'gemini'
         ? false
         : useCustomModelInput === null ? (legacy?.modelToggleInput === true ? true : defaults.useCustomModel) : useCustomModelInput;
     let modelCustom = provider === 'gemini' ? '' : modelCustomInput || (legacy?.modelCustomInput ?? '');
-    if (useCustomModel && !modelCustom && legacyModelFromLegacy && !modelSet.has(legacyModelFromLegacy)) {
-      modelCustom = legacyModelFromLegacy;
+    if (useCustomModel && !modelCustom && legacy?.modelFromLegacy) {
+      modelCustom = legacy.modelFromLegacy;
     }
 
     return {

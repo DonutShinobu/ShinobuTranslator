@@ -26,6 +26,7 @@ import { getExtensionRuntime } from '../shared/extensionRuntime';
 import type { OpenCodeGoCatalog } from '../shared/openCodeGo';
 import {
   getLlmThinkingControl,
+  isLegacyBuiltInModelPreset,
   llmThinkingCapabilityKey,
   resolveLlmThinkingLevel,
   type LlmThinkingLevel,
@@ -687,13 +688,19 @@ export function App() {
   const usesGeminiApi = usesGeminiApiImagePipeline(settings);
   const currentProviderModels =
     settings.llmProvider === 'custom' || usesGeminiApp ? [] : llmBuiltInProviderDefinitions[settings.llmProvider].models;
+  const currentLegacyPreset = isLegacyBuiltInModelPreset(settings.llmProvider, currentProfile.modelPreset)
+    ? { value: currentProfile.modelPreset, label: `${currentProfile.modelPreset}（预计 12 月底下线）` }
+    : null;
   const showOpenCodeGoCatalog = settings.translator === 'llm' && settings.llmProvider === 'opencode_go';
   const providerModelOptions: SelectOption<string>[] = showOpenCodeGoCatalog
     ? (openCodeGoCatalog?.models ?? []).map(({ id, name, trainsOnRequests }) => ({
         value: id,
         label: trainsOnRequests ? `${name}（会用于训练）` : name,
       }))
-    : currentProviderModels.map((model) => ({ value: model, label: model }));
+    : [
+        ...currentProviderModels.map((model) => ({ value: model, label: model })),
+        ...(currentLegacyPreset ? [currentLegacyPreset] : []),
+      ];
   const hasGoModelOptions = providerModelOptions.length > 0;
   const missingGoModel = showOpenCodeGoCatalog && currentProfile.modelPreset
     && !providerModelOptions.some(({ value }) => value === currentProfile.modelPreset);

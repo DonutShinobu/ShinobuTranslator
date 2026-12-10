@@ -11,8 +11,12 @@ import {
 import { llmBuiltInProviderDefinitions } from '../../apps/extension/src/shared/config';
 
 describe('built-in LLM thinking capabilities', () => {
-  it.each(['qwen3.8-max', 'qwen3.8-flash'])('maps Bailian thinking levels for %s and preserves JSON output', (model) => {
-    for (const level of ['off', 'low', 'medium', 'xhigh'] as const) {
+  it.each([
+    ['qwen3.8-max', 'medium', 'high'],
+    ['qwen3.8-flash', 'medium', 'high'],
+    ['qwen4-max', 'high', 'medium'],
+  ] as const)('maps Bailian thinking levels for %s and preserves JSON output', (model, middle, unsupported) => {
+    for (const level of ['off', 'low', middle, 'xhigh'] as const) {
       const body = {
         model, messages: [], response_format: { type: 'json_object' as const },
         thinking: { type: 'enabled' as const }, reasoning_split: true,
@@ -28,10 +32,10 @@ describe('built-in LLM thinking capabilities', () => {
       expect(adaptLlmThinkingChatCompletionRequest(request, context)).toEqual(request);
       expect(body.reasoning_effort).toBe('max');
     }
-    expect(normalizeLlmThinkingByModel({ [`alibaba/${model}`]: 'high' })[`alibaba/${model}`]).toBe('off');
+    expect(normalizeLlmThinkingByModel({ [`alibaba/${model}`]: unsupported })[`alibaba/${model}`]).toBe('off');
   });
 
-  it.each(['glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'gpt-6-astra', 'gpt-6.1-sol'])('keeps reasoning enabled for %s, including invalid saved off settings', (model) => {
+  it.each(['glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-5.4', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol'])('keeps reasoning enabled for %s, including invalid saved off settings', (model) => {
     const provider = model.startsWith('glm') ? 'glm' : 'openai';
     for (const level of ['off', 'low', 'high', 'max'] as const) {
       const request = adaptLlmThinkingChatCompletionRequest({ model, messages: [] }, { provider, model, level });
@@ -46,8 +50,7 @@ describe('built-in LLM thinking capabilities', () => {
     })).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: 'low' });
   });
 
-  it('maps every MiniMax Flash effort and falls back to max without disabling thinking', () => {
-    const model = 'MiniMax-M3.1-Flash';
+  it.each(['MiniMax-M3.1-Flash', 'MiniMax-M4'])('maps every %s effort and falls back to max without disabling thinking', (model) => {
     const key = `minimax/${model}`;
     for (const level of ['low', 'medium', 'high', 'xhigh', 'max', 'off', 'on', undefined] as const) {
       const expected = level === 'off' || level === 'on' || level === undefined ? 'max' : level;
@@ -116,6 +119,10 @@ describe('built-in LLM thinking capabilities', () => {
         levels: ['off', 'low', 'medium', 'xhigh'],
         defaultLevel: 'off',
       },
+      'alibaba/qwen4-max': {
+        levels: ['off', 'low', 'high', 'xhigh'],
+        defaultLevel: 'off',
+      },
       'deepseek/deepseek-flash': {
         levels: ['off', 'low', 'high', 'max'],
         defaultLevel: 'off',
@@ -152,6 +159,10 @@ describe('built-in LLM thinking capabilities', () => {
         levels: ['low', 'high', 'max'],
         defaultLevel: 'low',
       },
+      'glm/glm-5.4': {
+        levels: ['low', 'high', 'max'],
+        defaultLevel: 'low',
+      },
       'kimi/kimi-k3': {
         levels: ['low', 'high', 'max'],
         defaultLevel: 'max',
@@ -176,13 +187,9 @@ describe('built-in LLM thinking capabilities', () => {
         levels: ['low', 'medium', 'high', 'xhigh', 'max'],
         defaultLevel: 'max',
       },
-      'minimax/MiniMax-M2.7': {
-        levels: ['on'],
-        defaultLevel: 'on',
-      },
-      'minimax/MiniMax-M2.5': {
-        levels: ['on'],
-        defaultLevel: 'on',
+      'minimax/MiniMax-M4': {
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        defaultLevel: 'max',
       },
       'mimo/mimo-v2.6-pro': {
         levels: ['off', 'on'],
@@ -205,6 +212,18 @@ describe('built-in LLM thinking capabilities', () => {
         defaultLevel: 'off',
       },
       'openai/gpt-6-luna': {
+        levels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+        defaultLevel: 'off',
+      },
+      'openai/gpt-6.2-astra': {
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        defaultLevel: 'low',
+      },
+      'openai/gpt-6.2-sol': {
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        defaultLevel: 'low',
+      },
+      'openai/gpt-6.1-terra': {
         levels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
         defaultLevel: 'off',
       },
@@ -259,7 +278,8 @@ describe('built-in LLM thinking capabilities', () => {
       ))
       .sort();
 
-    expect(Object.keys(llmThinkingCapabilityRegistry).sort()).toEqual(catalogKeys);
+    expect(Object.keys(llmThinkingCapabilityRegistry).sort())
+      .toEqual([...catalogKeys, 'kimi/kimi-k2.6', 'kimi/kimi-k2.7-code'].sort());
   });
 
   it('normalizes invalid saved levels to each model safe default without affecting other models', () => {
@@ -275,7 +295,7 @@ describe('built-in LLM thinking capabilities', () => {
     expect(createDefaultLlmThinkingByModel()).toMatchObject({
       'deepseek/deepseek-flash': 'off',
       'kimi/kimi-k3': 'max',
-      'minimax/MiniMax-M2.7': 'on',
+      'minimax/MiniMax-M4': 'max',
       'openai/gpt-6-astra': 'low',
     });
   });
@@ -306,7 +326,7 @@ describe('built-in LLM thinking capabilities', () => {
     expect(request).not.toHaveProperty('reasoning_effort');
   });
 
-  it.each(['gpt-6-sol', 'gpt-6-luna'])('preserves all supported efforts and maps off to none for %s', (model) => {
+  it.each(['gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-terra'])('preserves all supported efforts and maps off to none for %s', (model) => {
     for (const level of ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as const) {
       const request = adaptLlmThinkingChatCompletionRequest({ model, messages: [], thinking: { type: 'disabled' } }, {
         provider: 'openai', model, level,
@@ -395,12 +415,13 @@ describe('built-in LLM thinking capabilities', () => {
     });
     expect(adaptLlmThinkingChatCompletionRequest(body, {
       provider: 'minimax',
-      model: 'MiniMax-M2.7',
-      level: 'on',
+      model: 'MiniMax-M4',
+      level: 'low',
     })).toEqual({
       model: 'placeholder',
       messages: [{ role: 'user', content: 'translate' }],
       reasoning_split: true,
+      reasoning_effort: 'low',
     });
     expect(adaptLlmThinkingChatCompletionRequest(body, {
       provider: 'mimo',

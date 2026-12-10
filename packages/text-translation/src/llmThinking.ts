@@ -80,6 +80,10 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
     levels: ['off', 'low', 'medium', 'xhigh'],
     defaultLevel: 'off',
   },
+  'alibaba/qwen4-max': {
+    levels: ['off', 'low', 'high', 'xhigh'],
+    defaultLevel: 'off',
+  },
   'deepseek/deepseek-flash': {
     levels: ['off', 'low', 'high', 'max'],
     defaultLevel: 'off',
@@ -116,6 +120,10 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
     levels: ['low', 'high', 'max'],
     defaultLevel: 'low',
   },
+  'glm/glm-5.4': {
+    levels: ['low', 'high', 'max'],
+    defaultLevel: 'low',
+  },
   'kimi/kimi-k3': {
     levels: ['low', 'high', 'max'],
     defaultLevel: 'max',
@@ -140,13 +148,9 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
     levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     defaultLevel: 'max',
   },
-  'minimax/MiniMax-M2.7': {
-    levels: ['on'],
-    defaultLevel: 'on',
-  },
-  'minimax/MiniMax-M2.5': {
-    levels: ['on'],
-    defaultLevel: 'on',
+  'minimax/MiniMax-M4': {
+    levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultLevel: 'max',
   },
   'mimo/mimo-v2.6-pro': {
     levels: ['off', 'on'],
@@ -169,6 +173,18 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
     defaultLevel: 'off',
   },
   'openai/gpt-6-luna': {
+    levels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+    defaultLevel: 'off',
+  },
+  'openai/gpt-6.2-astra': {
+    levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultLevel: 'low',
+  },
+  'openai/gpt-6.2-sol': {
+    levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultLevel: 'low',
+  },
+  'openai/gpt-6.1-terra': {
     levels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
     defaultLevel: 'off',
   },
@@ -282,7 +298,7 @@ export function adaptLlmThinkingChatCompletionRequest(
 
   if (context.provider === 'alibaba') {
     request.enable_thinking = level !== 'off';
-    if (level === 'low' || level === 'medium' || level === 'xhigh') {
+    if (level !== 'off' && level !== 'on') {
       request.reasoning_effort = level;
     }
     return request;
@@ -295,7 +311,7 @@ export function adaptLlmThinkingChatCompletionRequest(
       request.thinking = {
         type: level === 'off' ? 'disabled' : 'adaptive',
       };
-    } else if (context.model === 'MiniMax-M3.1-Flash') {
+    } else if (context.model === 'MiniMax-M3.1-Flash' || context.model === 'MiniMax-M4') {
       request.reasoning_effort = level === 'off' || level === 'on' ? 'max' : level;
     }
     return request;

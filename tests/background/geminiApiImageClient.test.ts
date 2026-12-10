@@ -77,6 +77,7 @@ describe("Gemini API image response parsing", () => {
   });
 
   it("maps Nano Banana display models to official Gemini API image models", () => {
+    expect(resolveGeminiApiImageModel("nano_banana_3")).toBe("gemini-nano-banana-3");
     expect(resolveGeminiApiImageModel("nano_banana_2_1")).toBe("gemini-nano-banana-2.1");
     expect(resolveGeminiApiImageModel("nano_banana_2_lite")).toBe("gemini-3.1-flash-lite-image");
     expect(resolveGeminiApiImageModel("nano_banana_2")).toBe("gemini-3.1-flash-image");
@@ -85,9 +86,10 @@ describe("Gemini API image response parsing", () => {
     expect(getGeminiApiModelMetadataLabel("nano_banana_pro")).toBe("Nano Banana API / Nano Banana Pro");
     expect(getGeminiApiModelMetadataLabel("nano_banana_2_1")).toBe("Nano Banana API / Nano Banana 2.1");
     expect(getGeminiApiModelMetadataLabel("nano_banana_2_lite")).toBe("Nano Banana API / Nano Banana 2 Lite");
+    expect(getGeminiApiModelMetadataLabel("nano_banana_3")).toBe("Nano Banana API / Nano Banana 3");
   });
 
-  it.each(['prepared-model', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image'])('executes with the prepared %s, endpoint, and prompt', async (model) => {
+  it.each(['prepared-model', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image', 'gemini-nano-banana-3'])('executes with the prepared %s, endpoint, and prompt', async (model) => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       candidates: [{
         content: {

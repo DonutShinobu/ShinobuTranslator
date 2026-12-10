@@ -23,25 +23,25 @@ export const llmBuiltInProviderDefinitions: Record<
   gemini: {
     label: 'Nano Banana', webLabel: 'Nano Banana',
     baseUrl: 'https://generativelanguage.googleapis.com/v1',
-    models: ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image'],
+    models: ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image', 'gemini-nano-banana-3'],
     defaultAuthMode: 'gemini_app',
   },
   glm: {
     label: 'GLM (智谱)', webLabel: 'GLM / Z.AI',
     baseUrl: 'https://api.z.ai/api/paas/v4',
-    models: ['glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx'],
+    models: ['glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-5.4'],
     defaultAuthMode: 'api_key',
   },
   kimi: {
     label: 'Kimi (月之暗面)', webLabel: 'Kimi / Moonshot',
     baseUrl: 'https://api.moonshot.ai/v1',
-    models: ['kimi-k3', 'kimi-k3.1-pro', 'kimi-k2.7-code', 'kimi-k2.6'],
+    models: ['kimi-k3', 'kimi-k3.1-pro'],
     defaultAuthMode: 'api_key',
   },
   alibaba: {
     label: 'Qwen（阿里云百炼）', webLabel: 'Qwen（阿里云百炼）',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    models: ['qwen3.8-max', 'qwen3.8-flash'],
+    models: ['qwen3.8-max', 'qwen3.8-flash', 'qwen4-max'],
     defaultAuthMode: 'api_key',
   },
   doubao: {
@@ -53,7 +53,7 @@ export const llmBuiltInProviderDefinitions: Record<
   minimax: {
     label: 'MiniMax', webLabel: 'MiniMax',
     baseUrl: 'https://api.minimax.io/v1',
-    models: ['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7', 'MiniMax-M2.5'],
+    models: ['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4'],
     defaultAuthMode: 'api_key',
   },
   mimo: {
@@ -65,7 +65,7 @@ export const llmBuiltInProviderDefinitions: Record<
   openai: {
     label: 'OpenAI', webLabel: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
-    models: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna'],
+    models: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'],
     defaultAuthMode: 'openai_oauth',
   },
   opencode_go: {
@@ -95,7 +95,11 @@ const modelPresetMigrations: Partial<Record<
     'deepseek-v4-flash': 'deepseek-flash',
     'deepseek-v4-flash-vision-exp': 'deepseek-flash',
   },
-  kimi: { 'kimi-k2.5': 'kimi-k2.6' },
+  kimi: { 'kimi-k2.5': 'kimi-k3.1-pro' },
+  minimax: {
+    'MiniMax-M2.7': 'MiniMax-M3.1-Flash',
+    'MiniMax-M2.5': 'MiniMax-M3.1-Flash',
+  },
   mimo: {
     'MiMo-V2.5-Pro': 'mimo-v2.6-pro',
     'mimo-v2.5-pro': 'mimo-v2.6-pro',
@@ -113,6 +117,10 @@ export function isBuiltInProvider(
   provider: LlmProvider,
 ): provider is BuiltInLlmProvider {
   return provider !== 'custom';
+}
+
+export function isLegacyBuiltInModelPreset(provider: LlmProvider, model: string): boolean {
+  return provider === 'kimi' && (model === 'kimi-k2.7-code' || model === 'kimi-k2.6');
 }
 
 export function migrateBuiltInModelPreset(

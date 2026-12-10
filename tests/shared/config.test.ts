@@ -66,7 +66,7 @@ describe("built-in LLM catalog", () => {
       gemini: {
         label: "Nano Banana",
         baseUrl: "https://generativelanguage.googleapis.com/v1",
-        models: ["gemini-nano-banana-2.1", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"],
+        models: ["gemini-nano-banana-2.1", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-3-pro-image", "gemini-nano-banana-3"],
       },
       glm: {
         label: "GLM (智谱)",
@@ -75,12 +75,13 @@ describe("built-in LLM catalog", () => {
           "glm-5.3",
           "glm-5.3-flash",
           "glm-5.3-flashx",
+          "glm-5.4",
         ],
       },
       kimi: {
         label: "Kimi (月之暗面)",
         baseUrl: "https://api.moonshot.ai/v1",
-        models: ["kimi-k3", "kimi-k3.1-pro", "kimi-k2.7-code", "kimi-k2.6"],
+        models: ["kimi-k3", "kimi-k3.1-pro"],
       },
       minimax: {
         label: "MiniMax",
@@ -88,8 +89,7 @@ describe("built-in LLM catalog", () => {
         models: [
           "MiniMax-M3",
           "MiniMax-M3.1-Flash",
-          "MiniMax-M2.7",
-          "MiniMax-M2.5",
+          "MiniMax-M4",
         ],
       },
       mimo: {
@@ -100,7 +100,7 @@ describe("built-in LLM catalog", () => {
       alibaba: {
         label: "Qwen（阿里云百炼）",
         baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        models: ["qwen3.8-max", "qwen3.8-flash"],
+        models: ["qwen3.8-max", "qwen3.8-flash", "qwen4-max"],
       },
       doubao: {
         label: "Doubao（火山方舟）",
@@ -120,6 +120,9 @@ describe("built-in LLM catalog", () => {
           "gpt-6.1-sol",
           "gpt-6-sol",
           "gpt-6-luna",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
         ],
       },
       opencode_go: {
@@ -133,9 +136,9 @@ describe("built-in LLM catalog", () => {
     ]);
   });
 
-  it('adds MiniMax Flash without changing the default or existing model selections', () => {
+  it('adds MiniMax M4 without changing the default or active model selections', () => {
     expect(normalizeSettings({}).llmProfiles.minimax.modelPreset).toBe('MiniMax-M3');
-    for (const model of ['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7', 'MiniMax-M2.5']) {
+    for (const model of ['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4']) {
       const settings = normalizeSettings({
         translator: 'llm', llmProvider: 'minimax',
         llmProfiles: { minimax: { modelPreset: model } },
@@ -145,10 +148,10 @@ describe("built-in LLM catalog", () => {
     }
   });
 
-  it('adds Kimi K3.1 Pro without Highspeed or changing existing selections', () => {
+  it('keeps Kimi K2 selections working in existing profiles during the retirement window', () => {
     expect(normalizeSettings({}).llmProfiles.kimi.modelPreset).toBe('kimi-k3');
     expect(llmBuiltInProviderDefinitions.kimi.models).not.toContain('kimi-k3.1-pro-highspeed');
-    for (const model of llmBuiltInProviderDefinitions.kimi.models) {
+    for (const model of ['kimi-k3', 'kimi-k3.1-pro', 'kimi-k2.7-code', 'kimi-k2.6']) {
       const settings = normalizeSettings({
         translator: 'llm', llmProvider: 'kimi',
         llmProfiles: { kimi: { modelPreset: model } },
@@ -156,6 +159,18 @@ describe("built-in LLM catalog", () => {
       expect(toPipelineConfig(settings).llmModel).toBe(model);
       expect(normalizeSettings(settings)).toEqual(settings);
     }
+  });
+
+  it.each(['MiniMax-M2.5', 'MiniMax-M2.7'])('migrates %s preset settings to MiniMax M3.1 Flash', (model) => {
+    const legacy = { translator: 'llm', llmProvider: 'minimax', llmModel: model };
+    for (const input of [legacy, { ...legacy, llmProfiles: { minimax: { modelPreset: model } } }]) {
+      const settings = normalizeSettings(input);
+      expect(toPipelineConfig(settings)).toMatchObject({ llmModel: 'MiniMax-M3.1-Flash', llmThinkingLevel: 'max' });
+      expect(normalizeSettings(settings)).toEqual(settings);
+    }
+
+    const custom = normalizeSettings({ ...legacy, llmUseCustomModel: true });
+    expect(toPipelineConfig(custom)).toMatchObject({ llmModel: model, llmUseCustomModel: true });
   });
 
   it.each([
@@ -242,7 +257,7 @@ describe("built-in LLM catalog", () => {
       legacyMiMoModel: legacyMiMo.llmProfiles.mimo.modelPreset,
       officialMiMoBaseUrl: resolveLlmBaseUrl(legacyMiMo),
     }).toEqual({
-      kimiModel: "kimi-k2.6",
+      kimiModel: "kimi-k3.1-pro",
       mimoModel: "mimo-v2.6-flash",
       detectedProvider: "mimo",
       legacyMiMoModel: "mimo-v2.6-pro",
@@ -289,7 +304,7 @@ describe("built-in LLM catalog", () => {
 describe.each([
   {
     provider: 'alibaba', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    models: ['qwen3.8-max', 'qwen3.8-flash'],
+    models: ['qwen3.8-max', 'qwen3.8-flash', 'qwen4-max'],
   },
   {
     provider: 'doubao', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
@@ -544,7 +559,7 @@ describe("OpenAI provider settings", () => {
       apiModelId: resolveGeminiApiImageModel(settings.geminiAppModel),
     }).toEqual({
       options: ["nano_banana_2", "nano_banana_pro"],
-      apiOptions: ["nano_banana_2_1", "nano_banana_2", "nano_banana_2_lite", "nano_banana_pro"],
+      apiOptions: ["nano_banana_3", "nano_banana_2_1", "nano_banana_2", "nano_banana_2_lite", "nano_banana_pro"],
       normalizedModel: "nano_banana_2_lite",
       apiModelId: "gemini-3.1-flash-lite-image",
     });
@@ -561,7 +576,18 @@ describe("OpenAI provider settings", () => {
     expect(normalizeSettings(settings).geminiAppModel).toBe('nano_banana_2_1');
   });
 
-  it.each(['nano_banana_2_1', 'nano_banana_2_lite'])("maps API-only %s to Nano Banana 2 when switching to Gemini login", (model) => {
+  it.each(['gemini-nano-banana-3', 'nano_banana_3', 'nano-banana-3'])("preserves the Nano Banana 3 API selection %s", (model) => {
+    const settings = normalizeSettings({
+      geminiAppModel: model,
+      llmProfiles: { gemini: { authMode: 'api_key' } },
+    });
+    expect(settings.geminiAppModel).toBe('nano_banana_3');
+    expect(resolveGeminiApiImageModel(settings.geminiAppModel)).toBe('gemini-nano-banana-3');
+    expect(getGeminiAppModelLabel(settings.geminiAppModel)).toBe('Nano Banana 3');
+    expect(normalizeSettings(settings)).toEqual(settings);
+  });
+
+  it.each(['nano_banana_3', 'nano_banana_2_1', 'nano_banana_2_lite'])("maps API-only %s to Nano Banana 2 when switching to Gemini login", (model) => {
     const settings = normalizeSettings({
       geminiAppModel: model,
       llmProfiles: { gemini: { authMode: 'gemini_app' } },

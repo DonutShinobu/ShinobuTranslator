@@ -97,6 +97,34 @@ describe('web settings schema', () => {
     expect(decoded.settings.providerProfiles.doubao).toEqual(settings.providerProfiles.doubao);
   });
 
+  it.each([
+    ['minimax', 'MiniMax-M2.5', 'MiniMax-M3.1-Flash'],
+    ['minimax', 'MiniMax-M2.7', 'MiniMax-M3.1-Flash'],
+    ['kimi', 'kimi-k2.5', 'kimi-k3.1-pro'],
+  ] as const)('migrates %s model %s only on its official endpoint and preserves locked history', (provider, previous, replacement) => {
+    const settings = createDefaultWebSettings('zh-CN');
+    settings.translationProviderId = provider;
+    settings.providerProfiles[provider].model = previous;
+    const lockedConfig = lockProcessingConfig(settings);
+
+    const decoded = decodeWebSettings(encodeWebSettings(settings));
+    expect(decoded.needsWrite).toBe(true);
+    expect(decoded.settings.providerProfiles[provider].model).toBe(replacement);
+    expect(restoreWebSettingsFromLockedConfig(lockedConfig, decoded.settings)?.providerProfiles[provider].model).toBe(previous);
+    expect(createWebSettingsDraftFromLockedConfig(lockedConfig, decoded.settings).settings.providerProfiles[provider].model)
+      .toBe(replacement);
+    expect(lockedConfig.provider.model).toBe(previous);
+
+    settings.providerProfiles[provider].baseUrl = 'https://gateway.example/v1';
+    expect(decodeWebSettings(encodeWebSettings(settings)).settings.providerProfiles[provider].model).toBe(previous);
+  });
+
+  it.each(['kimi-k2.6', 'kimi-k2.7-code'])('preserves an existing Kimi %s configuration during the retirement window', (model) => {
+    const settings = createDefaultWebSettings('zh-CN');
+    settings.providerProfiles.kimi.model = model;
+    expect(decodeWebSettings(encodeWebSettings(settings))).toEqual({ settings, needsWrite: false });
+  });
+
   it.each(['https://other.example/v1', ''])('fixes the Bailian target when stored settings contain %s', (baseUrl) => {
     const settings = createDefaultWebSettings('zh-CN');
     settings.translationProviderId = 'alibaba';

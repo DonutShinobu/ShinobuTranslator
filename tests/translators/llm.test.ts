@@ -388,7 +388,7 @@ describe('llmTranslateRegions', () => {
     expect(body.messages[0].content).toContain('必须严格输出 JSON');
   });
 
-  it('passes the fixed MiniMax-M2 thinking state to the background adapter', async () => {
+  it('passes the selected MiniMax M4 effort to the background adapter', async () => {
     const rawContent = JSON.stringify({
       regions: [{ id: 'region-1', translation: '你好。' }],
     });
@@ -401,8 +401,8 @@ describe('llmTranslateRegions', () => {
       provider: 'minimax',
       authMode: 'api_key',
       baseUrl: 'https://api.minimax.io/v1',
-      model: 'MiniMax-M2.7',
-      thinkingLevel: 'on',
+      model: 'MiniMax-M4',
+      thinkingLevel: 'low',
       from: 'ja',
       to: 'zh-CHS',
       regions: [{ id: 'region-1', direction: 'h', text: 'こんにちは' }],
@@ -415,7 +415,7 @@ describe('llmTranslateRegions', () => {
     expect(sentMessages).toContainEqual(expect.objectContaining({
       proxyConfig: expect.objectContaining({
         provider: 'minimax',
-        thinkingLevel: 'on',
+        thinkingLevel: 'low',
       }),
     }));
   });

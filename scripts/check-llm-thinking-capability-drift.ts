@@ -93,6 +93,9 @@ function expectedRemoteOptions(
     // Ark also accepts aliases: minimal disables thinking; xhigh/max map to high.
     return [{ type: 'effort', values: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] }];
   }
+  if (localProvider === 'alibaba' && model === 'qwen4-max') {
+    return [{ type: 'effort', values: effortValues(capability.levels) }];
+  }
   if (localProvider === 'deepseek' || localProvider === 'alibaba') {
     return normalizeRemoteOptions([
       { type: 'toggle' },
@@ -111,7 +114,7 @@ function expectedRemoteOptions(
     return capability.levels.includes('off') ? [{ type: 'toggle' }] : [];
   }
   if (localProvider === 'minimax') {
-    if (model === 'MiniMax-M3.1-Flash') {
+    if (model === 'MiniMax-M3.1-Flash' || model === 'MiniMax-M4') {
       return [{ type: 'effort', values: capability.levels }];
     }
     return model === 'MiniMax-M3' ? [{ type: 'toggle' }] : [];

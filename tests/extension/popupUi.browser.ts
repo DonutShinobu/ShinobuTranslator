@@ -303,27 +303,25 @@ async function checkInteractions(page: Page) {
 
   for (const [providerLabel, providerId, modelName, kind] of [
     ['GLM (智谱)', 'glm', 'glm-5.3-flashx', 'slider'],
+    ['GLM (智谱)', 'glm', 'glm-5.4', 'slider'],
     ['Doubao（火山方舟）', 'doubao', 'doubao-seed-2-1-pro-260915', 'slider'],
     ['OpenAI', 'openai', 'gpt-6.1-sol', 'slider'],
     ['OpenAI', 'openai', 'gpt-6-sol', 'slider'],
     ['OpenAI', 'openai', 'gpt-6-luna', 'slider'],
+    ['OpenAI', 'openai', 'gpt-6.2-astra', 'slider'],
+    ['OpenAI', 'openai', 'gpt-6.2-sol', 'slider'],
+    ['OpenAI', 'openai', 'gpt-6.1-terra', 'slider'],
     ['Kimi (月之暗面)', 'kimi', 'kimi-k3', 'slider'],
     ['Kimi (月之暗面)', 'kimi', 'kimi-k3.1-pro', 'slider'],
-    ['Kimi (月之暗面)', 'kimi', 'kimi-k2.7-code', 'fixed'],
-    ['Kimi (月之暗面)', 'kimi', 'kimi-k2.6', 'toggle'],
-    ['MiniMax', 'minimax', 'MiniMax-M2.7', 'fixed'],
     ['MiniMax', 'minimax', 'MiniMax-M3', 'toggle'],
     ['MiniMax', 'minimax', 'MiniMax-M3.1-Flash', 'slider'],
+    ['MiniMax', 'minimax', 'MiniMax-M4', 'slider'],
     ['MiMo (小米)', 'mimo', 'mimo-v2.6-pro', 'toggle'],
     ['MiMo (小米)', 'mimo', 'mimo-v2.6-flash', 'toggle'],
   ] as const) {
     await selectOption(page, 'LLM 提供商', providerLabel);
     await selectOption(page, '模型名称', modelName);
-    if (kind === 'fixed') {
-      await expect(page.getByText('该模型不支持关闭思考模式')).toBeVisible();
-      await expect(page.getByRole('radiogroup', { name: '思考强度' })).toHaveCount(0);
-      await expect(page.getByRole('slider', { name: '思考强度' })).toHaveCount(0);
-    } else if (kind === 'slider') {
+    if (kind === 'slider') {
       const thinking = page.getByRole('slider', { name: '思考强度' });
       const options = getLlmThinkingControl(providerId, modelName)!.options;
       await expect(thinking).toHaveAttribute('aria-valuemax', String(options.length - 1));
@@ -357,7 +355,7 @@ async function checkInteractions(page: Page) {
   await expect(page.getByRole('combobox', { name: '模型名称' })).toHaveText('qwen3.8-max');
   await expect(page.getByLabel('API Key', { exact: true })).toBeEnabled();
   await page.getByRole('combobox', { name: '模型名称' }).click();
-  await expect(page.getByRole('option')).toHaveText(['qwen3.8-max', 'qwen3.8-flash']);
+  await expect(page.getByRole('option')).toHaveText(['qwen3.8-max', 'qwen3.8-flash', 'qwen4-max']);
   await page.getByRole('option', { name: 'qwen3.8-flash', exact: true }).click();
   await expect.poll(async () => (await projection(page)).settings.llmProfiles.alibaba.modelPreset)
     .toBe('qwen3.8-flash');
@@ -399,7 +397,7 @@ async function checkInteractions(page: Page) {
     'placeholder',
     'AIza...',
   );
-  for (const [label, model] of [['Nano Banana 2.1', 'nano_banana_2_1'], ['Nano Banana 2 Lite', 'nano_banana_2_lite']]) {
+  for (const [label, model] of [['Nano Banana 2.1', 'nano_banana_2_1'], ['Nano Banana 2 Lite', 'nano_banana_2_lite'], ['Nano Banana 3', 'nano_banana_3']]) {
     await selectOption(page, '模型', label);
     await expect.poll(async () => (await projection(page)).settings.geminiAppModel).toBe(model);
   }
@@ -408,6 +406,7 @@ async function checkInteractions(page: Page) {
   await expect(page.getByRole('radiogroup', { name: '模型', exact: true })
     .getByRole('radio', { name: 'Nano Banana 2', exact: true })).toBeChecked();
   await expect(page.getByRole('combobox', { name: '模型', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: 'Nano Banana 3', exact: true })).toHaveCount(0);
 
   await page.evaluate(() => {
     window.__popupPreview.failNextSave = true;
@@ -507,6 +506,14 @@ try {
         JSON.stringify(layouts, null, 2),
       );
       await checkInteractions(page);
+      await openPreview(page, 'kimi-legacy');
+      const legacyKimiModel = page.getByRole('combobox', { name: '模型名称' });
+      await expect(legacyKimiModel).toHaveText('kimi-k2.7-code（预计 12 月底下线）');
+      await expect(page.getByText('该模型不支持关闭思考模式')).toBeVisible();
+      await selectOption(page, '模型名称', 'kimi-k3.1-pro');
+      await expect.poll(async () => (await projection(page)).settings.llmProfiles.kimi.modelPreset).toBe('kimi-k3.1-pro');
+      await legacyKimiModel.click();
+      await expect(page.getByRole('option')).toHaveText(['kimi-k3', 'kimi-k3.1-pro']);
       expect(errors, `${browserName} browser errors`).toEqual([]);
       console.log(`${browserName}: six layouts and popup interaction regression passed.`);
     } finally {

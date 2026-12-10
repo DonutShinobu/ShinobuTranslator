@@ -30,7 +30,8 @@ declare global {
 
 // All configuration, credentials and authorization are isolated in memory.
 const params = new URLSearchParams(location.search);
-const provider = params.get('state') ?? 'deepseek';
+const state = params.get('state') ?? 'deepseek';
+const provider = state === 'kimi-legacy' ? 'kimi' : state;
 const settings = toExtensionSettingsProjection(structuredClone(defaultExtensionSettings));
 settings.translator = provider === 'google' ? 'google_web' : 'llm';
 settings.llmProvider = provider === 'google' ? 'deepseek' : (provider as LlmProvider);
@@ -39,6 +40,7 @@ settings.showElapsedTime = provider !== 'gemini';
 settings.showStageTimingDetails = provider !== 'gemini';
 settings.enableDebugLog = provider !== 'google';
 if (provider === 'openai') settings.llmProfiles.openai.modelPreset = 'gpt-6-astra';
+if (state === 'kimi-legacy') settings.llmProfiles.kimi.modelPreset = 'kimi-k2.7-code';
 if (provider === 'custom') {
   settings.llmProfiles.custom.customBaseUrl = 'https://api.example.com/v1';
   settings.llmProfiles.custom.modelCustom = 'your-model-name';

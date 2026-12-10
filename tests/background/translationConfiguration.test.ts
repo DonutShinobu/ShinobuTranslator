@@ -110,6 +110,7 @@ describe('TranslationConfigurationModule', () => {
   });
 
   it.each([
+    ['nano_banana_3', 'gemini-nano-banana-3', 'Nano Banana 3'],
     ['nano_banana_2_1', 'gemini-nano-banana-2.1', 'Nano Banana 2.1'],
     ['nano_banana_2_lite', 'gemini-3.1-flash-lite-image', 'Nano Banana 2 Lite'],
   ] as const)('prepares the selected API-only %s without mapping it to a Gemini App model', async (selection, model, label) => {

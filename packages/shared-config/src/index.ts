@@ -212,6 +212,8 @@ export function createWebSettingsDraftFromLockedConfig(
 } {
   const restored = restoreWebSettingsFromLockedConfig(lockedConfig, current);
   if (restored) {
+    const provider = restored.translationProviderId;
+    restored.providerProfiles[provider] = migrateWebProviderModel(provider, restored.providerProfiles[provider]);
     return {
       settings: restored,
       providerSelectionRequired: false,
@@ -227,23 +229,28 @@ export function createWebSettingsDraftFromLockedConfig(
   };
 }
 
+function migrateWebProviderModel(id: TranslationProviderId, profile: WebProviderProfile): WebProviderProfile {
+  if ((id !== 'kimi' && id !== 'minimax') || detectBuiltInProviderByBaseUrl(profile.baseUrl) !== id) {
+    return profile;
+  }
+  return { ...profile, model: migrateBuiltInModelPreset(id, profile.model) };
+}
+
 function normalizeProviderProfiles(value: unknown): WebProviderProfiles {
   const record = isRecord(value) ? value : {};
   return Object.fromEntries(
     translationProviderOptions.map(({ id }) => {
       const fallback = defaultWebProviderProfiles[id];
       const candidate = isRecord(record[id]) ? record[id] : {};
-      return [
-        id,
-        {
-          baseUrl: id !== 'alibaba' && typeof candidate.baseUrl === 'string'
-            ? candidate.baseUrl.trim()
-            : fallback.baseUrl,
-          model: typeof candidate.model === 'string'
-            ? candidate.model.trim()
-            : fallback.model,
-        },
-      ];
+      const profile = {
+        baseUrl: id !== 'alibaba' && typeof candidate.baseUrl === 'string'
+          ? candidate.baseUrl.trim()
+          : fallback.baseUrl,
+        model: typeof candidate.model === 'string'
+          ? candidate.model.trim()
+          : fallback.model,
+      };
+      return [id, migrateWebProviderModel(id, profile)];
     }),
   ) as WebProviderProfiles;
 }
@@ -380,6 +387,8 @@ export function encodeWebSettings(settings: WebSettings): string {
   });
 }
 import {
+  detectBuiltInProviderByBaseUrl,
   llmBuiltInProviderDefinitions,
+  migrateBuiltInModelPreset,
   type LlmProvider,
 } from '@shinobu/text-translation';

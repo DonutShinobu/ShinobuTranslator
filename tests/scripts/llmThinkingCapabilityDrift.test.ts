@@ -82,6 +82,57 @@ describe('LLM thinking capability drift', () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`${proKey}: reasoning_options 已变化`));
   });
 
+  it.each([
+    ['canonical', ['none', 'low', 'medium', 'high'], false],
+    ['aliases and reordering', ['max', 'medium', 'minimal', 'xhigh', 'low', 'high'], false],
+    ['missing medium', ['none', 'low', 'high'], true],
+    ['unknown effort', ['none', 'low', 'medium', 'high', 'ultra'], true],
+  ] as const)('compares the four documented Doubao models: %s', async (_label, values, drift) => {
+    const keys = [
+      'doubao/doubao-seed-evolving',
+      proKey,
+      liteKey,
+      'doubao/doubao-seed-2-1-turbo-260628',
+    ];
+    for (const key of keys) registry[key] = registry[proKey];
+    const models = Object.fromEntries(keys.map((key) => [
+      key.split('/')[1],
+      { reasoning_options: [{ type: 'effort', values }] },
+    ]));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ volcengine: { models } })));
+
+    await import('../../scripts/check-llm-thinking-capability-drift');
+
+    expect(process.exitCode).toBe(drift ? 1 : 0);
+    expect(console.warn).not.toHaveBeenCalled();
+    if (drift) {
+      for (const key of keys) {
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`${key}: reasoning_options 已变化`));
+      }
+    } else {
+      expect(console.error).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not apply effort aliases to undocumented Doubao models', async () => {
+    const key = 'doubao/doubao-unknown';
+    registry[key] = registry[proKey];
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      volcengine: {
+        models: {
+          'doubao-unknown': {
+            reasoning_options: [{ type: 'effort', values: ['none', 'low', 'medium', 'high'] }],
+          },
+        },
+      },
+    })));
+
+    await import('../../scripts/check-llm-thinking-capability-drift');
+
+    expect(process.exitCode).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`${key}: reasoning_options 已变化`));
+  });
+
   it('still fails for every other missing model', async () => {
     registry['doubao/doubao-unknown'] = registry[proKey];
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ volcengine: { models: {} } })));

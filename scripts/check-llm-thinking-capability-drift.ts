@@ -53,6 +53,29 @@ function normalizeRemoteOptions(
     .sort((left, right) => left.type.localeCompare(right.type));
 }
 
+const doubaoModelsWithEffortAliases = new Set([
+  'doubao/doubao-seed-evolving',
+  'doubao/doubao-seed-2-1-pro-260915',
+  'doubao/doubao-seed-2-1-lite-260915',
+  'doubao/doubao-seed-2-1-turbo-260628',
+]);
+
+function comparableOptions(key: string, options: ModelsDevReasoningOption[]): ModelsDevReasoningOption[] {
+  if (!doubaoModelsWithEffortAliases.has(key)) return options;
+
+  // Ark documents these aliases for the four models above. Compare distinct
+  // capabilities, regardless of whether models.dev lists the alternate names.
+  return options.map((option) => {
+    if (option.type !== 'effort' || !option.values) return option;
+    const values = option.values.map((value) => {
+      if (value === 'minimal') return 'none';
+      if (value === 'xhigh' || value === 'max') return 'high';
+      return value;
+    });
+    return { ...option, values: [...new Set(values)].sort() };
+  });
+}
+
 function effortValues(levels: LlmThinkingLevel[]): string[] {
   return levels.flatMap((level) => {
     if (level === 'off') return ['none'];
@@ -138,7 +161,7 @@ async function main(): Promise<void> {
 
     const actual = normalizeRemoteOptions(remoteModel.reasoning_options);
     const expected = normalizeRemoteOptions(expectedRemoteOptions(localProvider, model, capability));
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    if (JSON.stringify(comparableOptions(key, actual)) !== JSON.stringify(comparableOptions(key, expected))) {
       drift.push(
         `${key}: reasoning_options 已变化\n`
         + `  基线: ${JSON.stringify(expected)}\n`

@@ -531,11 +531,18 @@ describe('twitterAdapter.observe', () => {
     expect(disconnect).toHaveBeenCalledOnce();
   });
 
-  it('does not resync for the source mutation made when applying a translation', () => {
+  it('temporarily removes responsive candidates and ignores only its own source mutations', () => {
     let mutationCallback: MutationCallback | null = null;
+    const fallback = 'https://pbs.twimg.com/media/first?format=jpg&name=small';
+    const originalUrl = 'https://pbs.twimg.com/media/first?format=jpg&name=large';
+    const candidates = `${fallback} 680w, ${originalUrl} 2048w`;
 
     class FakeImageElement extends FakeElement {
-      src = '';
+      src = fallback;
+      srcset = candidates;
+      removeAttribute(name: string) {
+        if (name === 'srcset') this.srcset = '';
+      }
       previousElementSibling = null;
       setAttribute = vi.fn();
     }
@@ -572,25 +579,30 @@ describe('twitterAdapter.observe', () => {
     const dialog = new FakeElement({ role: 'dialog', 'aria-labelledby': 'modal-header' });
     const element = new FakeImageElement({}, dialog);
 
-    twitterAdapter.applyImage(
-      {
-        element: element as unknown as HTMLImageElement,
-        key: 'first-image',
-        originalUrl: 'https://pbs.twimg.com/media/first?format=jpg',
-      },
-      'blob:translated',
-    );
-    expect(mutationCallback).not.toBeNull();
-    (mutationCallback as unknown as MutationCallback)(
-      [{
-        type: 'attributes',
-        attributeName: 'src',
-        target: element,
-      } as unknown as MutationRecord],
+    const target = { element: element as unknown as HTMLImageElement, key: 'first-image', originalUrl };
+    const notify = (...names: string[]) => (mutationCallback as unknown as MutationCallback)(
+      names.map(attributeName => ({ type: 'attributes', attributeName, target: element } as unknown as MutationRecord)),
       {} as MutationObserver,
     );
 
+    twitterAdapter.applyImage(target, 'blob:translated');
+    expect(element.src).toBe('blob:translated');
+    expect(element.srcset).toBe('');
+    notify('srcset', 'src');
+    twitterAdapter.applyImage(target, 'blob:translated');
+    twitterAdapter.applyImage(target, originalUrl);
+    expect(element.srcset).toBe(candidates);
+    expect(element.src).toBe(fallback);
+    notify('srcset', 'src');
     expect(onChange).not.toHaveBeenCalled();
+
+    element.srcset = `${originalUrl} 1200w`;
+    notify('srcset');
+    expect(onChange).toHaveBeenCalledOnce();
+    twitterAdapter.applyImage(target, 'blob:translated');
+    twitterAdapter.applyImage({ ...target, key: 'second-image' }, 'https://pbs.twimg.com/media/second');
+    expect(element.srcset).toBe('');
+    expect(element.src).toBe('https://pbs.twimg.com/media/second');
     dispose();
   });
 });
@@ -606,6 +618,8 @@ describe('twitterAdapter.findImages', () => {
     class FakeImageElement {
       private readonly attributes = new Map<string, string>();
       readonly currentSrc = '';
+      container = '[role="listitem"]';
+      closest = (selector: string) => selector.split(', ').includes(this.container) ? {} : null;
 
       constructor(readonly src: string) {}
 
@@ -660,6 +674,17 @@ describe('twitterAdapter.findImages', () => {
 
     return { images, state };
   }
+
+  it('selects a standalone XDS photo without picking media from sidebar posts', () => {
+    const { images, state } = createModernViewer();
+    state.activeSlide = -1;
+    images[0].container = 'article';
+    images[1].container = 'div';
+    expect(twitterAdapter.findImages()).toEqual([expect.objectContaining({ element: images[1] })]);
+
+    images[1].container = '[role="article"]';
+    expect(twitterAdapter.findImages()).toEqual([]);
+  });
 
   it('selects the active XDS slide while a neighboring slide crosses the viewport center', () => {
     const { images, state } = createModernViewer();

@@ -15,6 +15,8 @@ const modernTweetBodySelector = 'div[dir="auto"].whitespace-pre-wrap';
 const originalSrcAttr = 'data-mt-original-src';
 const maxTweetContextCacheEntries = 50;
 const pendingAppliedSources = new WeakMap<HTMLImageElement, string>();
+const pendingAppliedSrcsets = new WeakMap<HTMLImageElement, string>();
+const responsiveSources = new WeakMap<HTMLImageElement, { key: string; src: string; srcset: string }>();
 const tweetContextCache = new Map<string, ImageTranslationContextResolution>();
 
 function isVisibleElement(element: HTMLElement): boolean {
@@ -306,7 +308,11 @@ function findPhotoTarget(): { dialog: HTMLElement; image: HTMLImageElement } | n
     for (const dialog of document.querySelectorAll<HTMLElement>(modernDialogSelector)) {
       if (!isVisibleElement(dialog)) continue;
       const slide = dialog.querySelector<HTMLElement>(activeSlideSelector);
-      const image = slide && Array.from(slide.querySelectorAll<HTMLImageElement>('img')).find(isDialogMediaImage);
+      // Single photos have no carousel. Exclude sidebar media and inactive slides during transitions.
+      const image = Array.from((slide ?? dialog).querySelectorAll<HTMLImageElement>('img')).find(img =>
+        (slide || !img.closest('article, [role="article"], [role="listitem"], [inert], [aria-hidden="true"], a[href]'))
+        && isDialogMediaImage(img),
+      );
       if (image) return { dialog, image };
     }
   }
@@ -421,17 +427,18 @@ function updateImageCompanionBackground(image: HTMLImageElement, targetUrl: stri
 function isExtensionSourceMutation(mutation: MutationRecord): boolean {
   if (
     mutation.type !== 'attributes'
-    || mutation.attributeName !== 'src'
+    || (mutation.attributeName !== 'src' && mutation.attributeName !== 'srcset')
     || typeof HTMLImageElement === 'undefined'
     || !(mutation.target instanceof HTMLImageElement)
   ) {
     return false;
   }
 
-  const pendingSource = pendingAppliedSources.get(mutation.target);
-  if (!pendingSource) return false;
-  pendingAppliedSources.delete(mutation.target);
-  return mutation.target.src === pendingSource;
+  const pending = mutation.attributeName === 'src' ? pendingAppliedSources : pendingAppliedSrcsets;
+  const expected = pending.get(mutation.target);
+  if (expected === undefined) return false;
+  pending.delete(mutation.target);
+  return mutation.target[mutation.attributeName] === expected;
 }
 
 function isPhotoViewerMutation(mutation: MutationRecord): boolean {
@@ -697,10 +704,33 @@ export const twitterAdapter: SiteAdapter = {
   },
 
   applyImage(target, url) {
-    target.element.src = url;
-    pendingAppliedSources.set(target.element, target.element.src);
-    target.element.setAttribute(originalSrcAttr, target.originalUrl);
-    updateImageCompanionBackground(target.element, url);
+    const { element, key, originalUrl } = target;
+    let src = url;
+    // X's width-based srcset takes precedence over src, even when src points to the translated blob.
+    if (url.startsWith('blob:')) {
+      if (element.srcset) {
+        const fallback = element.src.startsWith('blob:') ? originalUrl : element.src;
+        responsiveSources.set(element, { key, src: fallback, srcset: element.srcset });
+        element.removeAttribute('srcset');
+        pendingAppliedSrcsets.set(element, '');
+      }
+    } else {
+      const saved = responsiveSources.get(element);
+      if (saved?.key === key && !element.srcset) {
+        src = saved.src;
+        element.srcset = saved.srcset;
+        pendingAppliedSrcsets.set(element, saved.srcset);
+      } else if (element.srcset && !element.src.startsWith('blob:')) {
+        src = element.src;
+      }
+      responsiveSources.delete(element);
+    }
+    if (element.src !== src) {
+      element.src = src;
+      pendingAppliedSources.set(element, element.src);
+    }
+    element.setAttribute(originalSrcAttr, originalUrl);
+    updateImageCompanionBackground(element, url);
   },
 
   observe(onChange) {

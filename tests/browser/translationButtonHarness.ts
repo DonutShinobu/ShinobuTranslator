@@ -358,11 +358,11 @@ async function selfCheck() {
     matrix.setAttribute('type', 'saturate'); matrix.setAttribute('values', '1');
     identity.appendChild(matrix); defs.appendChild(identity); samplingFilter.appendChild(defs);
     document.body.appendChild(samplingFilter);
-    const previousInk = a.button.dataset.ink;
     backdrop.style.filter = `url(#${identity.id})`;
     colorContext.fillStyle = '#fff'; colorContext.fillRect(0, 0, 1, 1);
     await loadBackdrop(colorCanvas.toDataURL()); await finishEffects();
-    transparentFallback = a.button.dataset.contrast === 'fallback' && a.button.dataset.ink === previousInk
+    transparentFallback = a.button.dataset.contrast === 'fallback' && !a.button.dataset.ink
+      && !a.button.style.getPropertyValue('--mt-glass-text') && getComputedStyle(a.button).color === 'rgb(64, 44, 57)'
       && hasUniformForeground(a.button) && JSON.stringify(materialAppearance(a.button)) === JSON.stringify(blackMaterial);
   } finally {
     finishAnimations();
@@ -373,7 +373,7 @@ async function selfCheck() {
   assert(followsBackdropLoad, '图片重新载入后自动按白黑背景切换整颗墨色');
   assert(fixedTransparentMaterial && materialSignature === JSON.stringify(materialAppearance(a.button)),
     '白黑与漫画背景仅改变整颗墨色，Clear透光曲线与滤镜阴影保持一致');
-  assert(transparentFallback, '无法取样的图片保留上次统一墨色与通透材质');
+  assert(transparentFallback, '无法取样时恢复主题文字颜色并保留通透材质');
   renderStage('文字识别中'); await finishEffects();
   const shared = [...a.buttonLabel.querySelectorAll('[torph-item]:not([torph-exiting])')].filter(node => node.textContent === '中' || node.textContent === '字');
   assert(shared.length === 2, '中文文案按字素创建');

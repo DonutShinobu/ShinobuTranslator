@@ -9,6 +9,23 @@ const clearTone = Array.from({ length: 33 }, (_, index) => {
 });
 const unreadableImages = new Set<string>();
 const unreadableCanvases = new WeakSet<HTMLCanvasElement>();
+const photoSamples = new WeakMap<HTMLElement, HTMLImageElement>();
+
+// X embeds its photos without CORS. Read the displayed variant anonymously only
+// when it is under the button, without changing the viewer's image or srcset.
+function samplePhoto(button: HTMLElement, url: string): HTMLImageElement | null {
+  const cached = photoSamples.get(button);
+  if (cached?.src === url) return cached.complete && cached.naturalWidth ? cached : null;
+  const sample = new Image();
+  photoSamples.set(button, sample);
+  sample.crossOrigin = 'anonymous';
+  sample.referrerPolicy = 'no-referrer';
+  sample.onload = () => {
+    if (button.isConnected && photoSamples.get(button) === sample) refreshButtonContrast(button);
+  };
+  sample.src = url;
+  return null;
+}
 
 function luminance(rgb: number[]): number {
   return rgb.reduce((sum, value, index) => {
@@ -34,8 +51,12 @@ function setContrast(button: HTMLElement, ink: Ink, rgb: number[]): void {
 }
 
 function fallback(button: HTMLElement): void {
-  // shortcut: unreadable pixels retain the last ink or inherited foreground; accurate adaptation needs readable pixels.
   clearGlyphColors(button);
+  // A moving control may have sampled a different surface before reaching its anchor.
+  if (button.closest('[data-theme="dark"], [data-theme="light"]')) {
+    button.style.removeProperty('--mt-glass-text');
+    delete button.dataset.ink;
+  }
   button.dataset.contrast = 'fallback';
 }
 
@@ -45,25 +66,31 @@ function hasColor(color: string): boolean {
     && !/\/\s*0(?:\.0*)?\s*\)$/u.test(color);
 }
 
-function solidBackground(
+function paintBackground(
   context: CanvasRenderingContext2D,
   elements: Element[],
   getStyle: (element: Element) => CSSStyleDeclaration,
   x: number,
   width: number,
 ): boolean {
-  for (const element of elements) {
-    const css = getStyle(element);
-    if (css.backgroundImage !== 'none' || Number(css.opacity || 1) !== 1) return false;
-    const color = css.backgroundColor;
-    if (!hasColor(color)) continue;
-    context.fillStyle = color;
-    context.fillRect(x, 0, width, 6);
-    if (context.getImageData(x, 0, 1, 1).data[3] === 255) return true;
+  // elementsFromPoint returns front to back. Paint each CSS layer behind the previous ones.
+  context.globalCompositeOperation = 'destination-over';
+  try {
+    for (const element of elements) {
+      if (element !== elements[0] && (element.tagName === 'IMG' || element.tagName === 'CANVAS')) break;
+      const css = getStyle(element);
+      if (css.backgroundImage !== 'none' || Number(css.opacity || 1) !== 1) break;
+      const color = css.backgroundColor;
+      if (!hasColor(color)) continue;
+      context.fillStyle = color;
+      context.fillRect(x, 0, width, 6);
+      if (context.getImageData(x, 0, 1, 1).data[3] === 255) return true;
+    }
     context.clearRect(x, 0, width, 6);
     return false;
+  } finally {
+    context.globalCompositeOperation = 'source-over';
   }
-  return false;
 }
 
 export function refreshButtonContrast(button: HTMLElement): void {
@@ -108,7 +135,7 @@ export function refreshButtonContrast(button: HTMLElement): void {
       const source = elements[sourceIndex];
       const sourceStyle = getStyle(source);
       context.filter = 'none';
-      const solid = solidBackground(context, elements.slice(sourceIndex), getStyle, pixelLeft, pixelRight - pixelLeft);
+      const solid = paintBackground(context, elements.slice(sourceIndex), getStyle, pixelLeft, pixelRight - pixelLeft);
       if (source.tagName !== 'IMG' && source.tagName !== 'CANVAS') {
         if (!solid) { fallback(button); return; }
         continue;
@@ -117,6 +144,10 @@ export function refreshButtonContrast(button: HTMLElement): void {
       const bitmap = source as HTMLCanvasElement;
       const imageUrl = source.tagName === 'IMG' ? image.currentSrc || image.src : '';
       if ((imageUrl && unreadableImages.has(imageUrl)) || unreadableCanvases.has(bitmap)) { fallback(button); return; }
+      const photo = imageUrl.startsWith('https://pbs.twimg.com/media/') && !image.crossOrigin
+        && button.closest('[data-mt-x-photo-anchor]')
+        ? samplePhoto(button, imageUrl) : image;
+      if (!photo) { fallback(button); return; }
       // CSS URL filters and rotated/skewed images cannot be reproduced from a rectangular crop without page composition.
       const transform = sourceStyle.transform;
       const matrix = transform && transform !== 'none' ? new view.DOMMatrix(transform) : null;
@@ -124,14 +155,14 @@ export function refreshButtonContrast(button: HTMLElement): void {
         fallback(button); return;
       }
       const size = source.tagName === 'IMG'
-        ? { width: image.naturalWidth, height: image.naturalHeight }
+        ? { width: photo.naturalWidth, height: photo.naturalHeight }
         : { width: bitmap.width, height: bitmap.height };
       const surface = resolveEditingSurface(image, size);
       if (!(surface.scaleX > 0 && surface.scaleY > 0)) { fallback(button); return; }
       context.filter = sourceStyle.filter || 'none';
       context.globalAlpha = Number(sourceStyle.opacity || 1);
       try {
-        context.drawImage(source as CanvasImageSource,
+        context.drawImage(source.tagName === 'IMG' ? photo : bitmap,
           (viewportLeft - surface.left - surface.offsetX) / surface.scaleX,
           (top - surface.top - surface.offsetY) / surface.scaleY,
           (viewportRight - viewportLeft) / surface.scaleX, (bottom - top) / surface.scaleY,

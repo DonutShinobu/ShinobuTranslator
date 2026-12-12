@@ -35,9 +35,15 @@ function fixture(rgb: number[], tagName = 'IMG', mixed = false, splitAt = 8) {
     for (let y = 0; y < 6; y++) for (let px = x; px < x + width; px++) pixels.set(color, (y * 16 + px) * 4);
   };
   const context = {
-    filter: 'none', globalAlpha: 1, fillStyle: '',
+    filter: 'none', globalAlpha: 1, fillStyle: '', globalCompositeOperation: 'source-over',
     clearRect: (x: number, _y: number, width: number) => fill(x, width, [0, 0, 0, 0]),
-    fillRect: (x: number, _y: number, width: number) => fill(x, width, [255, 255, 255, 255]),
+    fillRect(x: number, _y: number, width: number) {
+      const [r, g, b, alpha = 1] = this.fillStyle.match(/[\d.]+/gu)!.map(Number);
+      const front = this.globalCompositeOperation === 'destination-over' ? pixels[x * 4 + 3] / 255 : 0;
+      const back = alpha * (1 - front);
+      const color = [r, g, b].map((value, i) => (pixels[x * 4 + i] * front + value * back) / (front + back));
+      fill(x, width, [...color, (front + back) * 255]);
+    },
     drawImage: vi.fn((_source: unknown, _sx: number, _sy: number, _sw: number, _sh: number, dx: number, _dy: number, dw: number, _dh: number) => {
       if (unreadable) tainted = true;
       for (let px = dx; px < dx + dw; px++) fill(px, 1, [...(mixed && px >= splitAt ? [255, 255, 255] : rgb), 255]);
@@ -59,8 +65,13 @@ function fixture(rgb: number[], tagName = 'IMG', mixed = false, splitAt = 8) {
   };
   const button = {
     ownerDocument: doc, isConnected: true, dataset: {} as Record<string, string>,
-    style: { setProperty: (key: string, value: string) => properties.set(key, value), getPropertyValue: (key: string) => properties.get(key) || '' },
-    closest: () => overlay, getBoundingClientRect: () => rect(100, 80, 90, 36),
+    style: {
+      setProperty: (key: string, value: string) => properties.set(key, value),
+      getPropertyValue: (key: string) => properties.get(key) || '',
+      removeProperty: (key: string) => properties.delete(key),
+    },
+    closest: (selector: string) => selector.includes('.mt-x-overlay-inline') ? overlay : null,
+    getBoundingClientRect: () => rect(100, 80, 90, 36),
     querySelector: vi.fn(() => ({})),
     querySelectorAll: (selector: string) => {
       if (selector === '.mt-x-label-slot, .mt-x-icon') return [icon, label];
@@ -71,7 +82,7 @@ function fixture(rgb: number[], tagName = 'IMG', mixed = false, splitAt = 8) {
   };
   vi.stubGlobal('getComputedStyle', doc.defaultView.getComputedStyle);
   return {
-    button: button as unknown as HTMLButtonElement, source: image, sourceStyle, properties, context, doc, canvas, glyphs, icon, label,
+    button: button as unknown as HTMLButtonElement, source: image, sourceStyle, backgroundStyle, properties, context, doc, canvas, glyphs, icon, label,
     unreadable: () => { unreadable = true; }, readable: () => { unreadable = false; },
   };
 }
@@ -106,6 +117,58 @@ describe('translation button foreground contrast', () => {
     const { button } = fixture([0, 0, 0], 'CANVAS');
     refreshButtonContrast(button);
     expect(button.dataset).toMatchObject({ ink: 'light', contrast: 'sampled' });
+  });
+
+  it('retargets the ink when the button moves off a white sidebar onto a black scrim', () => {
+    const { button, sourceStyle, context } = fixture([], 'DIV');
+    refreshButtonContrast(button);
+    expect(button.dataset.ink).toBe('dark');
+    sourceStyle.backgroundColor = 'rgba(0, 0, 0, 0.9)';
+    refreshButtonContrast(button);
+    expect(button.dataset).toMatchObject({ contrast: 'sampled', ink: 'light' });
+    expect(context.globalCompositeOperation).toBe('source-over');
+    sourceStyle.backgroundColor = 'rgba(0, 0, 0, 0.1)';
+    refreshButtonContrast(button);
+    expect(button.dataset.ink).toBe('dark');
+  });
+
+  it('clears a stale sampled color when an underlying gradient requires the anchor theme', () => {
+    const { button, properties, sourceStyle, backgroundStyle } = fixture([], 'DIV');
+    const closest = button.closest.bind(button);
+    vi.spyOn(button, 'closest').mockImplementation(selector => selector.includes('data-theme') ? button : closest(selector));
+    refreshButtonContrast(button);
+    expect(button.dataset.ink).toBe('dark');
+    sourceStyle.backgroundColor = 'rgba(0, 0, 0, 0.9)';
+    backgroundStyle.backgroundImage = 'linear-gradient(white, black)';
+    refreshButtonContrast(button);
+    expect(button.dataset.contrast).toBe('fallback');
+    expect(button.dataset.ink).toBeUndefined();
+    expect(properties.has('--mt-glass-text')).toBe(false);
+  });
+
+  it('samples only the current X photo once and ignores stale loads after switching photos', () => {
+    const { button, source, context } = fixture([255, 255, 255]);
+    const closest = button.closest.bind(button);
+    vi.spyOn(button, 'closest').mockImplementation(selector => selector.includes('data-mt-x-photo-anchor') ? button : closest(selector));
+    const samples: HTMLImageElement[] = [];
+    vi.stubGlobal('Image', class {
+      constructor() { samples.push(this as unknown as HTMLImageElement); }
+      complete = true;
+      naturalWidth = 1000;
+      naturalHeight = 500;
+    });
+    source.currentSrc = 'https://pbs.twimg.com/media/first';
+    refreshButtonContrast(button);
+    source.currentSrc = 'https://pbs.twimg.com/media/second';
+    refreshButtonContrast(button);
+    expect(samples).toHaveLength(2);
+    expect(samples[1]).toMatchObject({ crossOrigin: 'anonymous', src: source.currentSrc, referrerPolicy: 'no-referrer' });
+    samples[0].onload?.call(samples[0], new Event('load'));
+    expect(context.drawImage).not.toHaveBeenCalled();
+    samples[1].onload?.call(samples[1], new Event('load'));
+    expect(context.drawImage.mock.calls[0][0]).toBe(samples[1]);
+    expect(button.dataset.ink).toBe('dark');
+    expect(samples).toHaveLength(2);
   });
 
   it('caches a tainted currentSrc without darkening the lens and retains the last readable ink', () => {

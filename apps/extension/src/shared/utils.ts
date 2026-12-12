@@ -11,13 +11,14 @@ const pipelineStageLabels: Readonly<Record<string, string>> = {
   translate: '文本翻译',
   mask_refine: '文本遮罩生成',
   inpaint: '图片去字',
+  parallel: '翻译和去字',
   typeset: '文字排版',
   finalize: '结果生成',
 };
 
 function pipelineFailureMessage(error: unknown): string | undefined {
   if (!error || typeof error !== 'object' || !('messageKey' in error)) return undefined;
-  const messageKey = (error as { messageKey?: unknown }).messageKey;
+  const messageKey = error.messageKey;
   if (typeof messageKey !== 'string') {
     return undefined;
   }
@@ -30,7 +31,8 @@ function pipelineFailureMessage(error: unknown): string | undefined {
     const stage = 'stage' in error && typeof error.stage === 'string'
       ? error.stage
       : undefined;
-    return `${stage ? (pipelineStageLabels[stage] ?? stage) : '图片处理'}失败`;
+    const label = stage && Object.hasOwn(pipelineStageLabels, stage) ? pipelineStageLabels[stage] : '图片处理';
+    return `${label}失败`;
   }
   const messages: Readonly<Record<string, string>> = {
     'pipeline.failure.imageLoad': '图片加载失败',
@@ -44,7 +46,11 @@ function pipelineFailureMessage(error: unknown): string | undefined {
 }
 
 export function toErrorMessage(error: unknown): string {
-  const pipelineMessage = pipelineFailureMessage(error);
+  // Remote errors expose the key directly, while TranslationExecutionError wraps it in failure.
+  const pipelineMessage = pipelineFailureMessage(error)
+    ?? (error && typeof error === 'object' && 'failure' in error
+      ? pipelineFailureMessage(error.failure)
+      : undefined);
   if (pipelineMessage) return pipelineMessage;
   if (error instanceof Error) {
     return error.message;

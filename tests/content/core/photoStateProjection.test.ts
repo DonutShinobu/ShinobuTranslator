@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LocalPipelineRemoteError, serializePipelineError } from '@shinobu/image-pipeline/protocol';
 import { createInitialPhotoState } from '../../../apps/extension/src/content/core/state/photoStateStore';
 import {
   applyImageTranslationProgress,
@@ -119,6 +120,31 @@ describe('photo state projection', () => {
       errorText: '',
     });
     expect(state.stageTimingCard?.stages[0]?.stage).toBe('detect');
+  });
+
+  it.each([
+    ['ocr', 'OCR 识别失败'],
+    ['translate', '文本翻译失败'],
+    ['inpaint', '图片去字失败'],
+  ])('localizes a remote %s failure after execution wraps it', async (stage, expected) => {
+    const state = createInitialPhotoState('https://example.com/source.png');
+    const failure = {
+      code: 'PIPELINE_STAGE_FAILED', messageKey: 'pipeline.failure.stage',
+      scope: 'runtime', retryable: false, stage,
+    };
+    const task = startPhotoStateImageTranslation({
+      executionModule: createImageTranslationExecutionModule({
+        prepareExecution: prepareExecutionFromSettings(),
+        runLocalPipeline: async () => {
+          throw new LocalPipelineRemoteError(serializePipelineError({ failure }));
+        },
+      }),
+      request: { source: { kind: 'prepared-file', file: new File(['source'], 'source.png') } },
+      state,
+      includeElapsedText: false,
+    });
+    await expect(task.result).rejects.toMatchObject({ failure });
+    expect(state).toMatchObject({ status: 'error', errorText: expected });
   });
 
   it('projects whole-image provider details without leaking them into PhotoState', () => {

@@ -23,6 +23,13 @@ describe("toErrorMessage", () => {
     expect(toErrorMessage("plain string")).toBe("plain string");
   });
 
+  it("handles wrapped pipeline failures without exposing internal stage names", () => {
+    expect(toErrorMessage({ failure: { messageKey: "pipeline.failure.imageDecode" } })).toBe("图片解码失败");
+    expect(toErrorMessage({ failure: { messageKey: "pipeline.failure.stage", stage: "new_stage" } })).toBe("图片处理失败");
+    expect(toErrorMessage({ failure: { messageKey: "pipeline.failure.stage" } })).toBe("图片处理失败");
+    expect(toErrorMessage(Object.assign(new Error("provider failed"), { failure: null }))).toBe("provider failed");
+  });
+
   it("converts number to string via String()", () => {
     expect(toErrorMessage(42)).toBe("42");
     expect(toErrorMessage(0)).toBe("0");

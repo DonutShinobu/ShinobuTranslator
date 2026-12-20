@@ -8,7 +8,7 @@
       "count": 1,
       "dependency": "web-ext",
       "dependencyVersion": "10.3.0",
-      "sha256": "cdb6c692c0460d3ce322fef0411d0993c92402e150935762cbf02934e96ab1f7"
+      "sha256": "5b5ecdba5361e83aa37cacab97dcaf1246520def373939bc4f7688228c975615"
     },
     {
       "code": "DANGEROUS_EVAL",

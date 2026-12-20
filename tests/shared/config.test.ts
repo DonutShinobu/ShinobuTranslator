@@ -19,6 +19,30 @@ import {
 } from "../../apps/extension/src/shared/config";
 
 describe("built-in LLM catalog", () => {
+  it('pins Bilibili to anonymous text translation without migrating other profiles', () => {
+    const settings = normalizeSettings({
+      translator: 'llm', llmProvider: 'bilibili', enableLlmOcrFilter: true,
+      llmProfiles: {
+        bilibili: { authMode: 'api_key', apiKey: 'stale', useCustomModel: true, modelCustom: 'other' },
+        custom: { customBaseUrl: 'https://index-translate.bilibili.com/v1', apiKey: 'untouched' },
+      },
+    });
+    expect(settings.llmProfiles.bilibili).toMatchObject({
+      apiKey: '', useCustomModel: false, modelCustom: '', authMode: 'anonymous',
+    });
+    expect(requiresLlmApiKey(settings)).toBe(false);
+    expect(validateSettings(settings)).toBeNull();
+    expect(toPipelineConfig(settings)).toMatchObject({
+      llmProvider: 'bilibili', llmModel: 'Index-Translate-35B-A3B', llmAuthMode: 'anonymous',
+      llmBaseUrl: 'https://index-translate.bilibili.com/v1', llmOcrFilter: false,
+    });
+    const custom = normalizeSettings({ ...settings, llmProvider: 'custom' });
+    expect(custom.llmProvider).toBe('custom');
+    expect(custom.llmProfiles.custom.apiKey).toBe('untouched');
+    expect(toPipelineConfig(custom).llmOcrFilter).toBe(true);
+    expect(normalizeSettings({ llmBaseUrl: resolveLlmBaseUrl(settings) }).llmProvider).not.toBe('bilibili');
+  });
+
   it.each(['autoTranslate', 'simpleButtons'] as const)('defaults %s off and accepts only a boolean preference', (preference) => {
     expect(normalizeSettings({})[preference]).toBe(false);
     expect(normalizeSettings({ [preference]: 'true' })[preference]).toBe(false);
@@ -110,6 +134,7 @@ describe("built-in LLM catalog", () => {
           "doubao-seed-2-1-pro-260915",
           "doubao-seed-2-1-lite-260915",
           "doubao-seed-2-1-turbo-260628",
+          "doubao-seed-2-2-turbo-261215",
         ],
       },
       openai: {
@@ -123,6 +148,7 @@ describe("built-in LLM catalog", () => {
           "gpt-6.2-astra",
           "gpt-6.2-sol",
           "gpt-6.1-terra",
+          "gpt-6.3-astra",
         ],
       },
       opencode_go: {
@@ -132,7 +158,7 @@ describe("built-in LLM catalog", () => {
       },
     });
     expect(llmProviderOptions.map((option) => option.value)).toEqual([
-      'deepseek', 'gemini', 'glm', 'kimi', 'alibaba', 'doubao', 'minimax', 'mimo', 'openai', 'opencode_go', 'custom',
+      'deepseek', 'gemini', 'glm', 'kimi', 'alibaba', 'doubao', 'minimax', 'mimo', 'openai', 'opencode_go', 'bilibili', 'custom',
     ]);
   });
 
@@ -321,7 +347,10 @@ describe.each([
   },
   {
     provider: 'doubao', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    models: ['doubao-seed-evolving', 'doubao-seed-2-1-pro-260915', 'doubao-seed-2-1-lite-260915', 'doubao-seed-2-1-turbo-260628'],
+    models: [
+      'doubao-seed-evolving', 'doubao-seed-2-1-pro-260915', 'doubao-seed-2-1-lite-260915',
+      'doubao-seed-2-1-turbo-260628', 'doubao-seed-2-2-turbo-261215',
+    ],
   },
 ] as const)('$provider provider settings', ({ provider, baseUrl, models }) => {
   it("defaults to its first preset with API key auth and the fixed official endpoint", () => {

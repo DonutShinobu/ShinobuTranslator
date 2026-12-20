@@ -580,7 +580,7 @@ export function createImageTranslationExecutionModule(
     const config: PipelineConfig | undefined = preparation.pipelineConfig
       ? { ...preparation.pipelineConfig }
       : undefined;
-    if (config && config.translator === 'llm' && request.translationContext) {
+    if (config && config.translator === 'llm' && config.llmProvider !== 'bilibili' && request.translationContext) {
       config.translationContext = request.translationContext;
     }
     if (config && diagnosticRunId) config.diagnosticRunId = diagnosticRunId;

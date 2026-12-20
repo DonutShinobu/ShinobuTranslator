@@ -1,4 +1,4 @@
-import { isLlmProvider } from '@shinobu/text-translation';
+import { isLlmAuthModeForProvider, isLlmProvider } from '@shinobu/text-translation';
 import type {
   OcrRunDebugInfo,
   OcrPostFilterDebugInfo,
@@ -428,7 +428,7 @@ function isValidPipelineConfig(value: unknown): value is PipelineConfig {
   if (!stringKeys.every((key) => typeof value[key] === 'string')) return false;
   if (value.translator !== 'google_web' && value.translator !== 'llm') return false;
   if (!isLlmProvider(value.llmProvider)) return false;
-  if (value.llmAuthMode !== 'api_key' && value.llmAuthMode !== 'openai_oauth' && value.llmAuthMode !== 'gemini_app') return false;
+  if (!isLlmAuthModeForProvider(value.llmProvider, value.llmAuthMode)) return false;
   if (value.ocrEngine !== 'paddleocr_v6_medium') return false;
   if (value.processMode !== 'translate' && value.processMode !== 'erase' && value.processMode !== 'original') return false;
   if (typeof value.typesetDebug !== 'boolean' || typeof value.eraseDebug !== 'boolean' || typeof value.collectDebugLog !== 'boolean') return false;

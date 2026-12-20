@@ -1,4 +1,4 @@
-import type { LlmChatCompletionRequestBody, LlmChatMessage } from './contracts';
+import type { ChatCompletionResponse, LlmChatCompletionRequestBody, LlmChatMessage } from './contracts';
 
 type OpenAiResponsesContent = {
   type: 'input_text' | 'output_text';
@@ -184,6 +184,29 @@ function parseSseEvents(text: string): SseEvent[] {
   flush();
 
   return events;
+}
+
+/** Chat Completions sends deltas, unlike the Responses API's output events. */
+export function parseChatCompletionSse(text: string): ChatCompletionResponse {
+  let content = '';
+  let finishReason: string | undefined;
+  for (const { data, event } of parseSseEvents(text)) {
+    if (event === 'error') break;
+    if (data.trim() === '[DONE]') {
+      if (!finishReason || (finishReason !== 'stop' && finishReason !== 'length')) break;
+      return { choices: [{ message: { content }, finish_reason: finishReason }] };
+    }
+    const chunk: unknown = JSON.parse(data);
+    if (!isRecord(chunk) || chunk.error || !Array.isArray(chunk.choices)) break;
+    if (chunk.choices.length === 0) continue; // Optional usage-only chunk.
+    const choice = chunk.choices[0];
+    if (!isRecord(choice) || (choice.index !== undefined && choice.index !== 0)) break;
+    const delta = choice.delta;
+    if (isRecord(delta) && typeof delta.content === 'string') content += delta.content;
+    if (typeof choice.finish_reason === 'string') finishReason = choice.finish_reason;
+  }
+  // A disconnected stream may already contain syntactically valid, partial JSON.
+  throw new Error('Incomplete chat completion stream');
 }
 
 export function extractOpenAiResponsesSseText(text: string): string | null {

@@ -283,6 +283,23 @@ async function checkInteractions(page: Page) {
   await page.getByRole('button', { name: '显示 API Key' }).click();
   await expect(apiKey).toHaveAttribute('type', 'text');
   await page.getByRole('button', { name: '隐藏 API Key' }).click();
+  await selectOption(page, 'LLM 提供商', 'Bilibili');
+  const bilibiliModel = page.getByRole('combobox', { name: '模型名称', exact: true });
+  await expect(bilibiliModel).toHaveText('Index-Translate-35B-A3B');
+  await expect(apiKey).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: '自定义模型' })).toHaveCount(0);
+  await expect(page.getByText('思考强度', { exact: true })).toHaveCount(0);
+  const providerBox = await provider.boundingBox();
+  expect(await bilibiliModel.boundingBox()).toMatchObject({
+    x: providerBox!.x, width: providerBox!.width, height: providerBox!.height,
+  });
+  await bilibiliModel.click();
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('option', { name: 'Index-Translate-35B-A3B' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await projection(page)).settings.llmProvider).toBe('bilibili');
+  await selectOption(page, 'LLM 提供商', '自定义提供商');
+  await expect(apiKey).toHaveValue('fixture-key-only');
   await apiKey.fill('');
   await expect.poll(() => page.evaluate(() => window.__popupPreview.apiKeys.custom)).toBe('');
 
@@ -304,13 +321,16 @@ async function checkInteractions(page: Page) {
   for (const [providerLabel, providerId, modelName, kind] of [
     ['GLM (智谱)', 'glm', 'glm-5.3-flashx', 'slider'],
     ['GLM (智谱)', 'glm', 'glm-5.4', 'slider'],
+    ['Doubao（火山方舟）', 'doubao', 'doubao-seed-evolving', 'slider'],
     ['Doubao（火山方舟）', 'doubao', 'doubao-seed-2-1-pro-260915', 'slider'],
+    ['Doubao（火山方舟）', 'doubao', 'doubao-seed-2-2-turbo-261215', 'slider'],
     ['OpenAI', 'openai', 'gpt-6.1-sol', 'slider'],
     ['OpenAI', 'openai', 'gpt-6-sol', 'slider'],
     ['OpenAI', 'openai', 'gpt-6-luna', 'slider'],
     ['OpenAI', 'openai', 'gpt-6.2-astra', 'slider'],
     ['OpenAI', 'openai', 'gpt-6.2-sol', 'slider'],
     ['OpenAI', 'openai', 'gpt-6.1-terra', 'slider'],
+    ['OpenAI', 'openai', 'gpt-6.3-astra', 'slider'],
     ['Kimi (月之暗面)', 'kimi', 'kimi-k3', 'slider'],
     ['Kimi (月之暗面)', 'kimi', 'kimi-k3.1-pro', 'slider'],
     ['MiniMax', 'minimax', 'MiniMax-M3', 'toggle'],

@@ -5,7 +5,7 @@ import type {
   LlmChatContentPart, LlmChatMessage, LlmChatCompletionRequestBody,
 } from '@shinobu/text-translation';
 import { requireExtensionRuntime } from './extensionRuntime';
-import { isLlmProvider, isLlmThinkingLevel } from '@shinobu/text-translation';
+import { isLlmAuthModeForProvider, isLlmProvider, isLlmThinkingLevel } from '@shinobu/text-translation';
 import { isReferrerPolicy } from './referrerPolicy';
 import {
   parseCredentiallessHttpsUrl,
@@ -256,6 +256,9 @@ export type RuntimeErrorDetail = {
 
 export type RuntimeErrorCode =
   | 'llm_thinking_config'
+  | 'bilibili_rule_failed'
+  | 'bilibili_incomplete'
+  | 'bilibili_timeout'
   | 'extension_settings_conflict';
 
 export type RuntimeErrorResponse = {
@@ -328,6 +331,9 @@ export function getRuntimeErrorCode(error: unknown): RuntimeErrorCode | undefine
   }
   if (
     error.errorCode === 'llm_thinking_config'
+    || error.errorCode === 'bilibili_rule_failed'
+    || error.errorCode === 'bilibili_incomplete'
+    || error.errorCode === 'bilibili_timeout'
     || error.errorCode === 'extension_settings_conflict'
   ) {
     return error.errorCode;
@@ -362,10 +368,6 @@ export function getRuntimeTransportMetadata(error: unknown): {
     metadata.retryable = true;
   }
   return metadata;
-}
-
-function isLlmAuthMode(value: unknown): value is LlmAuthMode {
-  return value === 'api_key' || value === 'openai_oauth' || value === 'gemini_app';
 }
 
 function isExtensionControlRuntimeMessage(
@@ -426,7 +428,7 @@ function isLlmChatCompletionsMessage(value: Record<string, unknown>): value is L
     proxyConfig !== undefined &&
     (!isRecord(proxyConfig) ||
       !isLlmProvider(proxyConfig.provider) ||
-      !isLlmAuthMode(proxyConfig.authMode) ||
+      !isLlmAuthModeForProvider(proxyConfig.provider, proxyConfig.authMode) ||
       typeof proxyConfig.baseUrl !== 'string' ||
       (proxyConfig.useCustomModel !== undefined && typeof proxyConfig.useCustomModel !== 'boolean') ||
       (proxyConfig.thinkingLevel !== undefined && !isLlmThinkingLevel(proxyConfig.thinkingLevel)))

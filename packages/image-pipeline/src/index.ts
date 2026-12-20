@@ -6,12 +6,13 @@ import {
   type TranslationTask,
 } from '@shinobu/translator-core';
 import type {
+  LlmAuthMode,
   LlmProvider,
   LlmThinkingLevel,
   TextTranslator,
   TranslationReferenceContext,
 } from '@shinobu/text-translation';
-import { isLlmProvider } from '@shinobu/text-translation';
+import { isLlmAuthModeForProvider, isLlmProvider } from '@shinobu/text-translation';
 import type { ModelRuntime } from '@shinobu/model-runtime';
 import type { DiagnosticLogObserver } from '@shinobu/diagnostics';
 import type { PipelineCanvas, PlatformProvider } from './runtime/platform';
@@ -99,7 +100,7 @@ export type PipelineConfig = {
   targetLang: string;
   translator: 'google_web' | 'llm';
   llmProvider: LlmProvider;
-  llmAuthMode: 'api_key' | 'openai_oauth' | 'gemini_app';
+  llmAuthMode: LlmAuthMode;
   llmBaseUrl: string;
   llmModel: string;
   llmUseCustomModel?: boolean;
@@ -420,11 +421,7 @@ function validateConfig(config: unknown): config is PipelineConfig {
   return stringKeys.every((key) => typeof config[key] === 'string')
     && (config.translator === 'google_web' || config.translator === 'llm')
     && isLlmProvider(config.llmProvider)
-    && (
-      config.llmAuthMode === 'api_key'
-      || config.llmAuthMode === 'openai_oauth'
-      || config.llmAuthMode === 'gemini_app'
-    )
+    && isLlmAuthModeForProvider(config.llmProvider, config.llmAuthMode)
     && (
       config.llmUseCustomModel === undefined
       || typeof config.llmUseCustomModel === 'boolean'

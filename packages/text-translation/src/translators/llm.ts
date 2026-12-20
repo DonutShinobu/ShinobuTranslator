@@ -20,6 +20,7 @@ import {
   type ChatCompletionResponse,
   type TextTranslationTransport,
 } from './transport';
+import { readIndexTranslation } from './indexTranslate';
 
 type LlmTranslateOptions = {
   provider: LlmProvider;
@@ -365,7 +366,7 @@ function buildSourceTextPayload(text: string, direction: 'h' | 'v'): LlmSourceTe
   };
 }
 
-function parseColumnsPayload(content: string): Map<string, RegionTranslationResult> {
+function parseColumnsPayload(content: string, expectedIds?: Set<string>): Map<string, RegionTranslationResult> {
   const jsonText = extractJsonObject(content);
   const parsed = JSON.parse(jsonText) as {
     regions?: Array<{
@@ -384,6 +385,12 @@ function parseColumnsPayload(content: string): Map<string, RegionTranslationResu
     if (!item || typeof item.id !== 'string') {
       continue;
     }
+    // A duplicate is ambiguous. Leave it for single-region fallback instead of
+    // letting the last translation win. Never accept IDs from another batch.
+    if (expectedIds && !expectedIds.delete(item.id)) {
+      byId.delete(item.id);
+      continue;
+    }
     const translatedText = typeof item.translation === 'string' ? item.translation.trim() : '';
     if (!translatedText) {
       continue;
@@ -395,7 +402,7 @@ function parseColumnsPayload(content: string): Map<string, RegionTranslationResu
         .filter((col): col is string => typeof col === 'string')
         .map((col) => col.trim())
         .filter(Boolean);
-      if (normalized.length > 0) {
+      if (normalized.length > 0 && (!expectedIds || normalized.join('') === translatedText)) {
         translatedColumns = normalized;
       }
     }
@@ -533,6 +540,13 @@ async function requestChatCompletion(
   }
 }
 
+function readTranslation(data: ChatCompletionResponse, indexTranslate: boolean): string {
+  if (indexTranslate) return readIndexTranslation(data);
+  const content = data.choices?.[0]?.message?.content?.trim();
+  if (!content) throw new Error('LLM 翻译响应为空');
+  return content;
+}
+
 export async function llmTranslate(options: LlmTranslateOptions): Promise<string> {
   const { model, from, to, text } = options;
   const prompt = buildSingleTranslationPrompt(from, to, text, options.translationContext);
@@ -549,11 +563,7 @@ export async function llmTranslate(options: LlmTranslateOptions): Promise<string
       },
     ],
   });
-  const content = data.choices?.[0]?.message?.content?.trim();
-  if (!content) {
-    throw new Error('LLM 翻译响应为空');
-  }
-  return content;
+  return readTranslation(data, options.provider === 'bilibili');
 }
 
 export async function llmTranslateRegions(
@@ -585,17 +595,17 @@ export async function llmTranslateRegions(
       type: 'json_object',
     },
   });
-  const content = data.choices?.[0]?.message?.content?.trim();
-  if (!content) {
-    throw new Error('LLM 翻译响应为空');
-  }
-
+  const indexTranslate = options.provider === 'bilibili';
+  let content = '';
   try {
+    content = readTranslation(data, indexTranslate);
+    const expectedIds = indexTranslate ? new Set(regions.map(region => region.id)) : undefined;
     return {
-      byId: parseColumnsPayload(content),
+      byId: parseColumnsPayload(content, expectedIds),
       rawContent: content,
     };
   } catch (error) {
+    if (!indexTranslate && !content) throw error;
     const detail = error instanceof Error ? error.message : String(error);
     throw new LlmColumnsParseError(`LLM 列翻译响应解析失败: ${detail}`, content);
   }

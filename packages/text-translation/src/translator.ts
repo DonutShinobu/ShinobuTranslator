@@ -13,6 +13,7 @@ import {
   llmTranslate,
   llmTranslateRegions,
 } from './translators/llm';
+import { indexTranslateBatches } from './translators/indexTranslate';
 
 type LlmRegionRequest = {
   id: string;
@@ -114,12 +115,12 @@ async function translateOne(
   });
 }
 
-async function translateOneStructured(
-  region: TextTranslationRegion,
+async function translateStructured(
+  regions: readonly TextTranslationRegion[],
   config: TextTranslationConfig,
   options: RunTranslateOptions,
-): Promise<StructuredTranslationResult> {
-  const result = await llmTranslateRegions({
+) {
+  return llmTranslateRegions({
     provider: config.llmProvider,
     authMode: config.llmAuthMode,
     baseUrl: config.llmBaseUrl,
@@ -128,18 +129,13 @@ async function translateOneStructured(
     thinkingLevel: config.llmUseCustomModel ? undefined : config.llmThinkingLevel,
     from: config.sourceLang,
     to: config.targetLang,
-    regions: [buildLlmRegionRequest(region)],
+    regions: regions.map(buildLlmRegionRequest),
     translationContext: config.translationContext,
     diagnosticRunId: config.diagnosticRunId,
     observer: options.observer,
     signal: options.signal,
     transport: options.transport,
   });
-  const translated = result.byId.get(region.id);
-  if (!translated?.translatedText) {
-    throw new Error('LLM 单框结构化翻译未返回译文');
-  }
-  return translated;
 }
 
 export async function runTranslate<T extends TextTranslationRegion>(
@@ -157,14 +153,19 @@ export async function runTranslate<T extends TextTranslationRegion>(
   if (config.translator === 'llm') {
     assertTextTranslationProvider(config);
 
-    let activeConfig = config;
+    const indexTranslate = config.llmProvider === 'bilibili';
+    let activeConfig = indexTranslate ? { ...config, translationContext: undefined } : config;
+    const batchSignal = indexTranslate ? options.signal : undefined;
     let tweetContextLengthFallback = false;
     const runLlmRequest = async <T>(
       request: (requestConfig: TextTranslationConfig) => Promise<T>,
     ): Promise<T> => {
+      batchSignal?.throwIfAborted();
+      let result: T;
       try {
-        return await request(activeConfig);
+        result = await request(activeConfig);
       } catch (error) {
+        batchSignal?.throwIfAborted();
         if (
           !tweetContextLengthFallback
           && activeConfig.translationContext
@@ -175,54 +176,55 @@ export async function runTranslate<T extends TextTranslationRegion>(
             translationContext: undefined,
           };
           tweetContextLengthFallback = true;
-          return request(activeConfig);
+          result = await request(activeConfig);
+        } else {
+          throw error;
         }
-        throw error;
       }
+      batchSignal?.throwIfAborted();
+      return result;
     };
 
-    let batched = new Map<string, { translatedText: string; translatedColumns?: string[] }>();
+    const batched = new Map<string, StructuredTranslationResult>();
+    const batches = indexTranslate ? indexTranslateBatches(regions) : [regions];
+    const singleRequests = new Set<string>();
+    const rawResponses: string[] = [];
     const translationDebug: TranslationDebugInfo = {
       llmBatchRequestedRegionCount: regions.length,
       llmBatchFailed: false,
     };
-    try {
-      const batchedResult = await runLlmRequest((requestConfig) => llmTranslateRegions({
-        provider: requestConfig.llmProvider,
-        authMode: requestConfig.llmAuthMode,
-        baseUrl: requestConfig.llmBaseUrl,
-        model: requestConfig.llmModel,
-        useCustomModel: requestConfig.llmUseCustomModel === true,
-        thinkingLevel: requestConfig.llmUseCustomModel ? undefined : requestConfig.llmThinkingLevel,
-        from: requestConfig.sourceLang,
-        to: requestConfig.targetLang,
-        regions: regions.map(buildLlmRegionRequest),
-        translationContext: requestConfig.translationContext,
-        diagnosticRunId: requestConfig.diagnosticRunId,
-        observer: options.observer,
-        signal: options.signal,
-        transport: options.transport,
-      }));
-      batched = batchedResult.byId;
-      translationDebug.llmBatchRawResponse = batchedResult.rawContent;
-    } catch (error) {
-      if (error instanceof LlmThinkingConfigError || hasPipelineFailure(error)) {
-        throw error;
-      }
-      batched = new Map();
-      translationDebug.llmBatchFailed = true;
-      translationDebug.llmBatchError = error instanceof Error ? error.message : String(error);
-      if (error instanceof LlmColumnsParseError) {
-        translationDebug.llmBatchRawResponse = error.rawContent;
-        translationDebug.llmBatchParseError = error.message;
+    // Only malformed model output benefits from splitting Index-Translate requests.
+    // In particular, do not fan out a rate limit or network error across all bubbles.
+    const canFallback = (error: unknown) => indexTranslate
+      ? error instanceof LlmColumnsParseError
+      : !(error instanceof LlmThinkingConfigError || hasPipelineFailure(error));
+    for (const batch of batches) {
+      if (indexTranslate && batch.length === 1) singleRequests.add(batch[0].id);
+      try {
+        const result = await runLlmRequest(requestConfig => translateStructured(batch, requestConfig, options));
+        for (const [id, translation] of result.byId) batched.set(id, translation);
+        rawResponses.push(result.rawContent);
+      } catch (error) {
+        if (!canFallback(error)) throw error;
+        translationDebug.llmBatchFailed = true;
+        translationDebug.llmBatchError = error instanceof Error ? error.message : String(error);
+        if (error instanceof LlmColumnsParseError) {
+          rawResponses.push(error.rawContent);
+          translationDebug.llmBatchParseError = error.message;
+        }
       }
     }
+    if (rawResponses.length) translationDebug.llmBatchRawResponse = rawResponses.join('\n');
 
     const next: T[] = [];
     let llmBatchHitRegionCount = 0;
     let llmFallbackRegionCount = 0;
     let llmFallbackRequestCount = 0;
     for (const region of regions) {
+      if (indexTranslate && !region.sourceText.trim()) {
+        next.push({ ...region, translatedText: '', translatedColumns: undefined });
+        continue;
+      }
       const result = batched.get(region.id);
       if (result?.translatedText) {
         llmBatchHitRegionCount += 1;
@@ -235,25 +237,22 @@ export async function runTranslate<T extends TextTranslationRegion>(
       }
 
       llmFallbackRegionCount += 1;
-      if (region.sourceText.trim()) {
+      if (region.sourceText.trim() && !singleRequests.has(region.id)) {
         llmFallbackRequestCount += 1;
         try {
-          const translated = await runLlmRequest(
-            (requestConfig) => translateOneStructured(region, requestConfig, options),
+          const single = await runLlmRequest(
+            (requestConfig) => translateStructured([region], requestConfig, options),
           );
-          next.push({
-            ...region,
-            translatedText: translated.translatedText,
-            translatedColumns: translated.translatedColumns,
-          });
-          continue;
-        } catch (error) {
-          if (error instanceof LlmThinkingConfigError || hasPipelineFailure(error)) {
-            throw error;
+          const translated = single.byId.get(region.id);
+          if (translated?.translatedText) {
+            next.push({ ...region, ...translated });
+            continue;
           }
-          llmFallbackRequestCount += 1;
+        } catch (error) {
+          if (!canFallback(error)) throw error;
         }
       }
+      if (region.sourceText.trim()) llmFallbackRequestCount += 1;
       const translatedText = await runLlmRequest(
         (requestConfig) => translateOne(region.sourceText, requestConfig, options),
       );

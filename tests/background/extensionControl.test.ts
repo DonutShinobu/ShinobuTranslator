@@ -37,6 +37,17 @@ function createModule(initialSettings: ExtensionSettings, authenticated = false)
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ExtensionControlModule', () => {
+  it('prepares Bilibili without an API key, browser login or an image filter', async () => {
+    const module = createModule({
+      ...defaultExtensionSettings, translator: 'llm', llmProvider: 'bilibili', enableLlmOcrFilter: true,
+    });
+    await expect(module.handle({ kind: 'prepare-execution' })).resolves.toMatchObject({
+      snapshot: { kind: 'local-pipeline', pipelineConfig: {
+        llmAuthMode: 'anonymous', llmProvider: 'bilibili', llmOcrFilter: false,
+      } },
+    });
+  });
+
   it('loads the Go workspace catalog once for concurrent authorized requests and filters non-text models', async () => {
     const permissionsContains = vi.fn((_request: unknown, callback: (result: boolean) => void) => callback(true));
     vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn() }, permissions: { contains: permissionsContains } });

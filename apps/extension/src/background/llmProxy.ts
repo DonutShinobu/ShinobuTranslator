@@ -1,4 +1,6 @@
 import { llmBuiltInProviderDefinitions, type ExtensionSettings } from '../shared/config';
+import { getSessionRuleApi, requireExtensionRuntime } from '../shared/extensionRuntime';
+import { parseChatCompletionSse } from '@shinobu/text-translation/openai';
 import { createOpenCodeGoSessionId, usesOpenCodeGo } from '../shared/openCodeGo';
 import type {
   LlmChatCompletionRequestBody,
@@ -113,9 +115,118 @@ export function resolveLlmChatCompletionsEndpoint(baseUrl: string): string {
 }
 
 export function resolveLlmProxyBaseUrl(proxyConfig: LlmChatCompletionsProxyConfig): string {
+  if (proxyConfig.provider === 'bilibili') return llmBuiltInProviderDefinitions.bilibili.baseUrl;
   return proxyConfig.provider === 'opencode_go'
     ? llmBuiltInProviderDefinitions.opencode_go.baseUrl
     : proxyConfig.baseUrl.trim();
+}
+
+// Reserved outside the image downloader and page image cache ranges.
+const bilibiliRuleId = 12_001;
+const bilibili = llmBuiltInProviderDefinitions.bilibili;
+const bilibiliEndpoint = resolveLlmChatCompletionsEndpoint(bilibili.baseUrl);
+let bilibiliRuleReady: Promise<void> | undefined;
+
+async function installBilibiliRule(): Promise<void> {
+  const runtime = requireExtensionRuntime();
+  const dnr = getSessionRuleApi();
+  if (!dnr?.updateSessionRules) throw new Error('浏览器不支持 Bilibili 翻译所需的网络规则');
+  await dnr.updateSessionRules({
+    removeRuleIds: [bilibiliRuleId],
+    addRules: [{
+      id: bilibiliRuleId,
+      priority: 1,
+      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'Origin', operation: 'remove' }] },
+      condition: {
+        initiatorDomains: [new URL(runtime.getURL('')).hostname],
+        urlFilter: `|${bilibiliEndpoint}|`,
+        isUrlFilterCaseSensitive: true,
+        requestMethods: ['post'],
+        resourceTypes: ['xmlhttprequest'],
+      },
+    }],
+  });
+}
+
+export async function requestBilibiliTranslation(
+  proxyConfig: LlmChatCompletionsProxyConfig,
+  body: LlmChatCompletionRequestBody,
+): Promise<unknown> {
+  if (proxyConfig.provider !== 'bilibili' || proxyConfig.authMode !== 'anonymous'
+    || proxyConfig.baseUrl !== bilibili.baseUrl || proxyConfig.useCustomModel
+    || body.model !== bilibili.models[0]) {
+    throw new Error('Bilibili 翻译配置无效');
+  }
+  if (body.messages.length !== 2 || body.messages[0].role !== 'system' || body.messages[1].role !== 'user'
+    || body.messages.some(message => typeof message.content !== 'string')
+    || (body.response_format !== undefined && body.response_format?.type !== 'json_object')) {
+    throw new Error('Bilibili 仅支持文本翻译');
+  }
+  // Share installation across concurrent pages. A failed install can be retried.
+  await (bilibiliRuleReady ??= installBilibiliRule().catch((cause) => {
+    bilibiliRuleReady = undefined;
+    throw Object.assign(new Error('Bilibili 翻译网络规则安装失败，请重新加载扩展', { cause }), {
+      errorCode: 'bilibili_rule_failed',
+    });
+  }));
+  // Long non-streaming batches can hit the gateway's 30s response timeout.
+  // Let a progressing stream finish, but bound both silence and total duration.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const deadline = setTimeout(abort, 90_000);
+  let idle = setTimeout(abort, 25_000);
+  try {
+    const response = await fetch(bilibiliEndpoint, {
+      method: 'POST',
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: bilibili.models[0],
+        messages: body.messages.map(({ role, content }) => ({ role, content })),
+        ...(body.response_format ? { response_format: { type: 'json_object' } } : {}),
+        temperature: 0,
+        max_tokens: 4096,
+        stream: true,
+        chat_template_kwargs: { enable_thinking: false },
+      }),
+    });
+    if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+      return await readChatCompletionResponse(response, proxyConfig, body.model, false);
+    }
+    const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+    let text = '';
+    if (reader) {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          clearTimeout(idle);
+          idle = setTimeout(abort, 25_000);
+          text += value;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
+    try {
+      return parseChatCompletionSse(text);
+    } catch (cause) {
+      throw Object.assign(new Error('Bilibili 译文接收不完整，请重试', { cause }), {
+        errorCode: 'bilibili_incomplete',
+      });
+    }
+  } catch (cause) {
+    if (!controller.signal.aborted) throw cause;
+    throw Object.assign(new Error('Bilibili 翻译超时，请稍后重试', { cause }), {
+      errorCode: 'bilibili_timeout',
+    });
+  } finally {
+    clearTimeout(deadline);
+    clearTimeout(idle);
+  }
 }
 
 export async function proxyApiKeyChatCompletions(
@@ -128,7 +239,7 @@ export async function proxyApiKeyChatCompletions(
     throw new Error('Nano Banana 使用端到端译图流程，不支持 OCR 文本翻译流程');
   }
 
-  if (proxyConfig.authMode !== 'api_key') {
+  if (proxyConfig.authMode !== 'api_key' || proxyConfig.provider === 'bilibili') {
     throw new Error('当前 LLM 认证方式不支持 API Key 请求');
   }
 
@@ -171,15 +282,33 @@ export async function proxyApiKeyChatCompletions(
     ...(useOpenCodeGo ? { redirect: 'error', credentials: 'omit' } : {}),
     body: JSON.stringify(requestBody),
   });
+  return readChatCompletionResponse(response, proxyConfig, body.model, usesCustomModel);
+}
+
+async function readChatCompletionResponse(
+  response: Response,
+  proxyConfig: LlmChatCompletionsProxyConfig,
+  model: string,
+  usesCustomModel: boolean,
+): Promise<unknown> {
   const responseText = await response.text();
   const contentType = response.headers.get('content-type') ?? '';
 
   if (!response.ok) {
+    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
+    if (proxyConfig.provider === 'bilibili') {
+      const detail = response.status === 412 ? 'Bilibili 拒绝了翻译请求（HTTP 412）'
+        : response.status === 429 ? `Bilibili 请求过于频繁（HTTP 429），请${retryAfterMs ? Math.ceil(retryAfterMs / 1000) + ' 秒' : '稍'}后重试`
+        : `Bilibili 翻译失败（HTTP ${response.status}）`;
+      throw new LlmChatCompletionHttpError(
+        response.status, response.statusText, contentType, responseText, detail, undefined, retryAfterMs,
+      );
+    }
     const detail = extractApiErrorMessage(parseMaybeJson(responseText));
     const errorCode = isLlmThinkingConfigurationRejection({
       status: response.status,
       provider: proxyConfig.provider,
-      model: body.model,
+      model,
       useCustomModel: usesCustomModel,
       errorDetail: `${detail ?? ''}\n${responseText}`,
     })
@@ -192,7 +321,7 @@ export async function proxyApiKeyChatCompletions(
       responseText,
       detail,
       errorCode,
-      parseRetryAfterMs(response.headers.get('retry-after')),
+      retryAfterMs,
     );
   }
 

@@ -30,6 +30,7 @@ import {
   LlmChatCompletionHttpError,
   LlmChatCompletionParseError,
   proxyApiKeyChatCompletions,
+  requestBilibiliTranslation,
   resolveLlmChatCompletionsEndpoint,
   resolveLlmProxyBaseUrl,
 } from "../llmProxy";
@@ -90,7 +91,13 @@ function getLlmProxyErrorData(error: unknown): Record<string, unknown> {
 export async function handleLlmChatCompletions(message: LlmChatMessage): Promise<LlmChatResponse> {
   const settings = await getSettings();
   const proxyConfig = resolveLlmProxyConfig(settings, message.proxyConfig);
-  await createExtensionPermissions().assertGranted(AUTHENTICATION_INFO_PERMISSION);
+  if (proxyConfig.provider === 'bilibili') {
+    if (settings.translator !== 'llm' || settings.llmProvider !== 'bilibili') {
+      throw new Error('请先在大模型配置中选择 Bilibili');
+    }
+  } else {
+    await createExtensionPermissions().assertGranted(AUTHENTICATION_INFO_PERMISSION);
+  }
   const startedAt = Date.now();
   const baseLogData = {
     provider: proxyConfig.provider,
@@ -112,9 +119,11 @@ export async function handleLlmChatCompletions(message: LlmChatMessage): Promise
     data: baseLogData,
   });
   try {
-    const data = proxyConfig.provider === 'openai' && proxyConfig.authMode === 'openai_oauth'
-      ? await proxyOpenAiChatCompletions(message.body, proxyConfig)
-      : await proxyApiKeyChatCompletions(settings, proxyConfig, message.body, message.openCodeGoSessionId);
+    const data = proxyConfig.provider === 'bilibili'
+      ? await requestBilibiliTranslation(proxyConfig, message.body)
+      : proxyConfig.provider === 'openai' && proxyConfig.authMode === 'openai_oauth'
+        ? await proxyOpenAiChatCompletions(message.body, proxyConfig)
+        : await proxyApiKeyChatCompletions(settings, proxyConfig, message.body, message.openCodeGoSessionId);
     await recordBackgroundDiagnosticLog(settings, {
       runId: message.diagnosticRunId,
       level: 'info',

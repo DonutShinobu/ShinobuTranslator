@@ -1,6 +1,6 @@
 # ShinobuTranslator 隐私政策
 
-**最后更新：2026 年 7 月 28 日**
+**最后更新：2026 年 12 月 20 日**
 
 本政策适用于 Shinobu Translator Web 和 ShinobuTranslator 浏览器扩展。两者均为无账户的 GPL-3.0 开源工具，但支持的处理方式不同。源代码位于 [DonutShinobu/ShinobuTranslator](https://github.com/DonutShinobu/ShinobuTranslator)。
 
@@ -37,6 +37,8 @@ Web 应用外壳由 Cloudflare Pages 提供，本地视觉模型通过 Cloudflar
 ## 3. 浏览器扩展的额外数据流
 
 扩展的本地 OCR 流程与 Web 版相同：视觉处理在浏览器中完成，识别文本直接发送到用户选择的翻译服务。
+
+选择 Bilibili 后，扩展将识别出的文字、文本框编号与排版信息、目标语言和翻译提示词直接发送至 `index-translate.bilibili.com`。请求不携带 API Key、Cookie、图片、推文上下文或当前页面地址。该模式不使用大模型进行图像误识别过滤。
 
 扩展还可能提供 Web 版不包含的第三方整图翻译模式（例如 Nano Banana）。只有用户选择并启动该模式时，输入图片、提示词和相关凭据才会直接发送给所选第三方服务。使用前请查看该服务的隐私政策和条款。
 

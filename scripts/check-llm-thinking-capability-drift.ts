@@ -53,23 +53,31 @@ function normalizeRemoteOptions(
     .sort((left, right) => left.type.localeCompare(right.type));
 }
 
-const doubaoModelsWithEffortAliases = new Set([
+const doubaoModelsWithMax = new Set([
   'doubao/doubao-seed-evolving',
+  'doubao/doubao-seed-2-2-turbo-261215',
+]);
+const doubaoSeed21Models = new Set([
   'doubao/doubao-seed-2-1-pro-260915',
   'doubao/doubao-seed-2-1-lite-260915',
   'doubao/doubao-seed-2-1-turbo-260628',
 ]);
 
 function comparableOptions(key: string, options: ModelsDevReasoningOption[]): ModelsDevReasoningOption[] {
-  if (!doubaoModelsWithEffortAliases.has(key)) return options;
+  const supportsMax = doubaoModelsWithMax.has(key);
+  if (!supportsMax && !doubaoSeed21Models.has(key)) return options;
 
-  // Ark documents these aliases for the four models above. Compare distinct
-  // capabilities, regardless of whether models.dev lists the alternate names.
+  // Compare effective levels using Ark's model-specific Chat API aliases.
   return options.map((option) => {
     if (option.type !== 'effort' || !option.values) return option;
     const values = option.values.map((value) => {
       if (value === 'minimal') return 'none';
-      if (value === 'xhigh' || value === 'max') return 'high';
+      if (supportsMax) {
+        if (value === 'medium') return 'high';
+        if (value === 'xhigh' || value === 'ultra') return 'max';
+      } else if (value === 'xhigh' || value === 'max') {
+        return 'high';
+      }
       return value;
     });
     return { ...option, values: [...new Set(values)].sort() };
@@ -90,8 +98,7 @@ function expectedRemoteOptions(
   capability: LlmThinkingCapability,
 ): ModelsDevReasoningOption[] {
   if (localProvider === 'doubao') {
-    // Ark also accepts aliases: minimal disables thinking; xhigh/max map to high.
-    return [{ type: 'effort', values: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] }];
+    return [{ type: 'effort', values: effortValues(capability.levels) }];
   }
   if (localProvider === 'alibaba' && model === 'qwen4-max') {
     return [{ type: 'effort', values: effortValues(capability.levels) }];

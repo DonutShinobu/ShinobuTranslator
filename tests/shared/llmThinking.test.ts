@@ -7,7 +7,9 @@ import {
   getLlmThinkingControl,
   llmThinkingCapabilityRegistry,
   normalizeLlmThinkingByModel,
+  resolveLlmThinkingLevel,
 } from '../../packages/text-translation/src/llmThinking';
+import { buildOpenAiResponsesRequest } from '../../packages/text-translation/src/openaiResponses';
 import { llmBuiltInProviderDefinitions } from '../../apps/extension/src/shared/config';
 
 describe('built-in LLM thinking capabilities', () => {
@@ -35,12 +37,26 @@ describe('built-in LLM thinking capabilities', () => {
     expect(normalizeLlmThinkingByModel({ [`alibaba/${model}`]: unsupported })[`alibaba/${model}`]).toBe('off');
   });
 
-  it.each(['glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-5.4', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol'])('keeps reasoning enabled for %s, including invalid saved off settings', (model) => {
+  it.each([
+    'glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-5.4',
+    'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra',
+  ])('keeps reasoning enabled for %s, including invalid saved off settings', (model) => {
     const provider = model.startsWith('glm') ? 'glm' : 'openai';
     for (const level of ['off', 'low', 'high', 'max'] as const) {
       const request = adaptLlmThinkingChatCompletionRequest({ model, messages: [] }, { provider, model, level });
       expect(request.reasoning_effort).toBe(level === 'off' ? 'low' : level);
       if (provider === 'glm') expect(request.thinking).toEqual({ type: 'enabled' });
+    }
+  });
+
+  it('keeps all GPT-6.3 Astra efforts in Chat Completions and Responses requests', () => {
+    const model = 'gpt-6.3-astra';
+    for (const level of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
+      const request = adaptLlmThinkingChatCompletionRequest(
+        { model, messages: [] }, { provider: 'openai', model, level },
+      );
+      expect(request).toMatchObject({ model, reasoning_effort: level });
+      expect(buildOpenAiResponsesRequest(request)).toMatchObject({ model, reasoning: { effort: level } });
     }
   });
 
@@ -80,13 +96,15 @@ describe('built-in LLM thinking capabilities', () => {
   });
 
   it.each([
-    'doubao-seed-evolving',
-    'doubao-seed-2-1-pro-260915',
-    'doubao-seed-2-1-lite-260915',
-    'doubao-seed-2-1-turbo-260628',
-  ])('maps Doubao thinking levels and defaults to off for %s', (model) => {
+    ['doubao-seed-evolving', ['off', 'low', 'high', 'max']],
+    ['doubao-seed-2-2-turbo-261215', ['off', 'low', 'high', 'max']],
+    ['doubao-seed-2-1-pro-260915', ['off', 'low', 'medium', 'high']],
+    ['doubao-seed-2-1-lite-260915', ['off', 'low', 'medium', 'high']],
+    ['doubao-seed-2-1-turbo-260628', ['off', 'low', 'medium', 'high']],
+  ] as const)('maps Doubao thinking levels and defaults to off for %s', (model, levels) => {
     const key = `doubao/${model}`;
-    for (const level of ['off', 'low', 'medium', 'high'] as const) {
+    expect(getLlmThinkingControl('doubao', model)?.options.map(({ value }) => value)).toEqual(levels);
+    for (const level of levels) {
       const body = {
         model, messages: [], response_format: { type: 'json_object' as const },
         thinking: { type: 'enabled' as const }, reasoning_split: true,
@@ -107,6 +125,17 @@ describe('built-in LLM thinking capabilities', () => {
     expect(adaptLlmThinkingChatCompletionRequest({ model, messages: [] }, {
       provider: 'doubao', model, level: undefined,
     })).toEqual({ model, messages: [], thinking: { type: 'disabled' } });
+  });
+
+  it('preserves the effective reasoning effort for legacy Seed-Evolving Medium settings', () => {
+    const model = 'doubao-seed-evolving';
+    const key = `doubao/${model}`;
+    const saved = { [key]: 'medium', 'doubao/doubao-seed-2-1-pro-260915': 'medium' } as const;
+    expect(normalizeLlmThinkingByModel(saved)).toMatchObject({ ...saved, [key]: 'high' });
+    expect(resolveLlmThinkingLevel(saved, 'doubao', model)).toBe('high');
+    expect(adaptLlmThinkingChatCompletionRequest({ model, messages: [] }, {
+      provider: 'doubao', model, level: 'medium',
+    })).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: 'high' });
   });
 
   it('matches the official-verified capability matrix for every built-in text model', () => {
@@ -132,7 +161,11 @@ describe('built-in LLM thinking capabilities', () => {
         defaultLevel: 'off',
       },
       'doubao/doubao-seed-evolving': {
-        levels: ['off', 'low', 'medium', 'high'],
+        levels: ['off', 'low', 'high', 'max'],
+        defaultLevel: 'off',
+      },
+      'doubao/doubao-seed-2-2-turbo-261215': {
+        levels: ['off', 'low', 'high', 'max'],
         defaultLevel: 'off',
       },
       'doubao/doubao-seed-2-1-pro-260915': {
@@ -219,6 +252,10 @@ describe('built-in LLM thinking capabilities', () => {
         levels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
         defaultLevel: 'off',
       },
+      'openai/gpt-6.3-astra': {
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        defaultLevel: 'low',
+      },
     });
   });
 
@@ -264,7 +301,7 @@ describe('built-in LLM thinking capabilities', () => {
   it('requires every built-in text model with managed thinking controls to have one exact capability definition', () => {
     const catalogKeys = Object.entries(llmBuiltInProviderDefinitions)
       .flatMap(([provider, definition]) => (
-        provider === 'gemini' || provider === 'opencode_go'
+        provider === 'gemini' || provider === 'opencode_go' || provider === 'bilibili'
           ? []
           : definition.models.map((model) => `${provider}/${model}`)
       ))

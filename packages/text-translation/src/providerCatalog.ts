@@ -47,7 +47,10 @@ export const llmBuiltInProviderDefinitions: Record<
   doubao: {
     label: 'Doubao（火山方舟）', webLabel: 'Doubao（火山方舟）',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    models: ['doubao-seed-evolving', 'doubao-seed-2-1-pro-260915', 'doubao-seed-2-1-lite-260915', 'doubao-seed-2-1-turbo-260628'],
+    models: [
+      'doubao-seed-evolving', 'doubao-seed-2-1-pro-260915', 'doubao-seed-2-1-lite-260915',
+      'doubao-seed-2-1-turbo-260628', 'doubao-seed-2-2-turbo-261215',
+    ],
     defaultAuthMode: 'api_key',
   },
   minimax: {
@@ -65,7 +68,10 @@ export const llmBuiltInProviderDefinitions: Record<
   openai: {
     label: 'OpenAI', webLabel: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
-    models: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'],
+    models: [
+      'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna',
+      'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.3-astra',
+    ],
     defaultAuthMode: 'openai_oauth',
   },
   opencode_go: {
@@ -73,6 +79,12 @@ export const llmBuiltInProviderDefinitions: Record<
     baseUrl: 'https://opencode.ai/inference/go/openai/v1',
     models: [],
     defaultAuthMode: 'api_key',
+  },
+  bilibili: {
+    label: 'Bilibili', webLabel: 'Bilibili',
+    baseUrl: 'https://index-translate.bilibili.com/v1',
+    models: ['Index-Translate-35B-A3B'],
+    defaultAuthMode: 'anonymous',
   },
 };
 
@@ -117,6 +129,11 @@ export function isLlmProvider(value: unknown): value is LlmProvider {
     && (value === 'custom' || Object.hasOwn(llmBuiltInProviderDefinitions, value));
 }
 
+export function isLlmAuthModeForProvider(provider: LlmProvider, mode: unknown): mode is LlmAuthMode {
+  if (provider === 'bilibili') return mode === 'anonymous';
+  return mode === 'api_key' || mode === 'openai_oauth' || mode === 'gemini_app';
+}
+
 export function isBuiltInProvider(
   provider: LlmProvider,
 ): provider is BuiltInLlmProvider {
@@ -142,6 +159,8 @@ export function detectBuiltInProviderByBaseUrl(
   for (const [provider, definition] of Object.entries(
     llmBuiltInProviderDefinitions,
   )) {
+    // Anonymous delivery must be explicitly selected, never inferred from a saved URL.
+    if (definition.defaultAuthMode === 'anonymous') continue;
     if (definition.baseUrl.replace(/\/+$/u, '').toLowerCase() === normalized) {
       return provider as BuiltInLlmProvider;
     }

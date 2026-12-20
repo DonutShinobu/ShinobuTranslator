@@ -1177,6 +1177,10 @@ body {
   gap: 8px;
 }
 
+.model-control > :only-child {
+  grid-column: 1 / -1;
+}
+
 .opencode-catalog-row {
   display: flex;
   align-items: center;

@@ -4,6 +4,7 @@ import {
   type ChatCompletionResponse,
   type TextTranslationTransport,
 } from '@shinobu/text-translation';
+import { TranslationExecutionError } from '@shinobu/translator-core';
 import {
   sendRuntimeMessage,
   type RuntimeMessage,
@@ -37,6 +38,21 @@ export function createMessageTextTranslationTransport(
       ...(openCodeGoSessionId ? { openCodeGoSessionId } : {}),
     });
     if (!response.ok || response.type !== 'mt:llm-chat-completions') {
+      // The pipeline retries the entire page and caps its automatic delay. Do
+      // not replay completed batches or shorten the server's waiting period.
+      if (!response.ok && request.proxyConfig.provider === 'bilibili') {
+        const { errorCode, status, retryAfterMs } = response;
+        const messageKey = errorCode === 'bilibili_rule_failed' ? 'pipeline.failure.bilibiliRule'
+          : errorCode === 'bilibili_incomplete' ? 'pipeline.failure.bilibiliIncomplete'
+          : status === 412 ? 'pipeline.failure.bilibiliRejected'
+          : status === 429 || retryAfterMs ? 'pipeline.failure.bilibiliWait'
+          : errorCode === 'bilibili_timeout' || status === 504 || status === 408 ? 'pipeline.failure.bilibiliTimeout'
+          : 'pipeline.failure.bilibiliUnavailable';
+        throw new TranslationExecutionError({
+          code: 'BILIBILI_REQUEST_FAILED', stage: 'translate', scope: 'runtime',
+          retryable: false, messageKey, diagnostics: { status, retryAfterMs },
+        });
+      }
       throw new TextTranslationTransportError(
         response.ok ? 'LLM 翻译请求失败' : response.error,
         {

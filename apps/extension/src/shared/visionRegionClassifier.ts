@@ -7,6 +7,7 @@ export async function classifyVisionRegions(
   transport: TextTranslationTransport,
   signal?: AbortSignal,
 ): Promise<string[]> {
+  if (config.llmProvider === 'bilibili') return [];
   const filtered: string[] = [];
   let next = 0;
   let succeeded = 0;

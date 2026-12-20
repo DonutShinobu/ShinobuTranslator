@@ -6,7 +6,7 @@ export type UiLocale = 'zh-CN' | 'zh-TW';
 export type TargetLanguage = 'zh-CHS' | 'zh-CHT';
 export type ProcessMode = 'translate' | 'original' | 'erase';
 // OpenCode Go needs extension host permissions for its session-routed endpoint.
-export type TranslationProviderId = Exclude<LlmProvider, 'gemini' | 'opencode_go'>;
+export type TranslationProviderId = Exclude<LlmProvider, 'gemini' | 'opencode_go' | 'bilibili'>;
 
 export type WebProviderProfile = {
   baseUrl: string;

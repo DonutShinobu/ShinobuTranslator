@@ -682,6 +682,7 @@ export function App() {
   }
 
   const currentProfile = settings.llmProfiles[settings.llmProvider];
+  const usesBilibili = settings.translator === 'llm' && settings.llmProvider === 'bilibili';
   const usesNanoBanana = usesNanoBananaImagePipeline(settings);
   const usesGeminiApp = usesGeminiAppImagePipeline(settings);
   const usesGeminiApi = usesGeminiApiImagePipeline(settings);
@@ -1130,13 +1131,13 @@ export function App() {
                               <Label htmlFor="enable-image-editing">图片编辑</Label>
                             </div>
                           </ControlHint>
-                          <ControlHint content="用当前模型看图过滤误识别，产生额外消耗。" onEscapeKeyDown={() => setModeOptionsOpen(false)}>
+                          <ControlHint content={usesBilibili ? 'Bilibili 仅接收文字，不支持看图过滤。' : '用当前模型看图过滤误识别，产生额外消耗。'} onEscapeKeyDown={() => setModeOptionsOpen(false)}>
                             <div className="mode-options-switch-row">
                               <Switch
                                 id="enable-llm-ocr-filter"
-                                checked={settings.enableLlmOcrFilter}
+                                checked={!usesBilibili && settings.enableLlmOcrFilter}
                                 onCheckedChange={(checked) => updateField('enableLlmOcrFilter', checked)}
-                                disabled={loading || settings.translator !== 'llm'}
+                                disabled={loading || settings.translator !== 'llm' || usesBilibili}
                               />
                               <Label htmlFor="enable-llm-ocr-filter">大模型误识别过滤</Label>
                             </div>
@@ -1428,17 +1429,19 @@ export function App() {
                               disabled={loading || (showOpenCodeGoCatalog && !hasGoModelOptions)}
                             />
                           )}
-                          <Label
-                            className={`custom-model-toggle${loading ? ' custom-model-toggle-disabled' : ''}`}
-                          >
-                            <Checkbox
-                              aria-label="自定义模型"
-                              checked={currentProfile.useCustomModel}
-                              onCheckedChange={(checked) => updateUseCustomModel(checked === true)}
-                              disabled={loading}
-                            />
-                            <span>自定义</span>
-                          </Label>
+                          {!usesBilibili ? (
+                            <Label
+                              className={`custom-model-toggle${loading ? ' custom-model-toggle-disabled' : ''}`}
+                            >
+                              <Checkbox
+                                aria-label="自定义模型"
+                                checked={currentProfile.useCustomModel}
+                                onCheckedChange={(checked) => updateUseCustomModel(checked === true)}
+                                disabled={loading}
+                              />
+                              <span>自定义</span>
+                            </Label>
+                          ) : null}
                         </div>
                         {showOpenCodeGoCatalog ? (
                           <div className="opencode-catalog-row">
@@ -1537,7 +1540,7 @@ export function App() {
                           )}
                         </div>
                       ) : null}
-                      {!usesOpenAiOAuth ? (
+                      {currentProfile.authMode === 'api_key' ? (
                         <ApiKeyField
                           key={`api-key-${settings.llmProvider}-${currentProfile.authMode}`}
                           value={apiKeyValues[settings.llmProvider] ?? ''}

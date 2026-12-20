@@ -183,7 +183,9 @@ describe('proxyApiKeyChatCompletions', () => {
       model, messages: [{ role: 'user' as const, content: '请翻译并返回 JSON。' }],
       response_format: { type: 'json_object' as const },
     };
-    for (const level of [undefined, 'medium'] as const) {
+    const supportsMax = model === 'doubao-seed-evolving' || model === 'doubao-seed-2-2-turbo-261215';
+    const levels = supportsMax ? [undefined, 'medium', 'max'] as const : [undefined, 'medium'] as const;
+    for (const level of levels) {
       await expect(proxyApiKeyChatCompletions(settings, {
         provider: 'doubao', authMode: 'api_key',
         baseUrl: llmBuiltInProviderDefinitions.doubao.baseUrl, thinkingLevel: level,
@@ -191,9 +193,10 @@ describe('proxyApiKeyChatCompletions', () => {
       const [endpoint, init] = fetchMock.mock.calls.at(-1)!;
       expect(endpoint).toBe('https://ark.cn-beijing.volces.com/api/v3/chat/completions');
       expect(init?.headers).toMatchObject({ Authorization: 'Bearer test-ark-key' });
+      const effort = supportsMax && level === 'medium' ? 'high' : level;
       expect(JSON.parse(init?.body as string)).toEqual({
         ...body, thinking: { type: level ? 'enabled' : 'disabled' },
-        ...(level ? { reasoning_effort: level } : {}),
+        ...(effort ? { reasoning_effort: effort } : {}),
       });
     }
   });

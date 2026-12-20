@@ -246,6 +246,13 @@ function usesPromiseNamespace(api: ExtensionBrowserApi): boolean {
   return (globalThis as ExtensionNamespace).browser === api;
 }
 
+export function getSessionRuleApi() {
+  // Firefox also exposes chrome.*, but its callback methods may return before
+  // a rule is installed. Use the Promise API when awaiting a network change.
+  return (globalThis as ExtensionNamespace).browser?.declarativeNetRequest
+    ?? resolveExtensionApi()?.declarativeNetRequest;
+}
+
 export interface ExtensionRuntime {
   readonly api: ExtensionBrowserApi;
   getURL(path: string): string;

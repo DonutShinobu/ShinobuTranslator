@@ -27,6 +27,22 @@ function pipelineFailureMessage(error: unknown): string | undefined {
     || messageKey.startsWith('translation.cancelled.')
   ) return '任务已取消';
   if (!messageKey.startsWith('pipeline.failure.')) return undefined;
+  if (messageKey.startsWith('pipeline.failure.bilibili')) {
+    const data = 'diagnostics' in error ? error.diagnostics : undefined;
+    const status = data && typeof data === 'object' && 'status' in data ? data.status : undefined;
+    const http = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599
+      ? `（HTTP ${status}）` : '';
+    if (messageKey === 'pipeline.failure.bilibiliRule') return 'Bilibili 翻译网络规则安装失败，请重新加载扩展';
+    if (messageKey === 'pipeline.failure.bilibiliRejected') return 'Bilibili 拒绝了翻译请求（HTTP 412）';
+    if (messageKey === 'pipeline.failure.bilibiliIncomplete') return 'Bilibili 译文接收不完整，请重试';
+    if (messageKey === 'pipeline.failure.bilibiliTimeout') return `Bilibili 翻译超时${http}，请稍后重试`;
+    const delay = data && typeof data === 'object' && 'retryAfterMs' in data ? data.retryAfterMs : undefined;
+    const wait = typeof delay === 'number' && Number.isFinite(delay) && delay > 0
+      ? ` ${Math.ceil(delay / 1000)} 秒后`
+      : '稍后';
+    const reason = status === 429 ? 'Bilibili 请求过于频繁' : 'Bilibili 翻译暂时不可用';
+    return `${reason}${http}，请${wait}重试`;
+  }
   if (messageKey === 'pipeline.failure.stage') {
     const stage = 'stage' in error && typeof error.stage === 'string'
       ? error.stage

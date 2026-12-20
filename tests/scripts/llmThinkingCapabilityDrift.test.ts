@@ -87,9 +87,8 @@ describe('LLM thinking capability drift', () => {
     ['aliases and reordering', ['max', 'medium', 'minimal', 'xhigh', 'low', 'high'], false],
     ['missing medium', ['none', 'low', 'high'], true],
     ['unknown effort', ['none', 'low', 'medium', 'high', 'ultra'], true],
-  ] as const)('compares the four documented Doubao models: %s', async (_label, values, drift) => {
+  ] as const)('compares Seed 2.1 efforts: %s', async (_label, values, drift) => {
     const keys = [
-      'doubao/doubao-seed-evolving',
       proKey,
       liteKey,
       'doubao/doubao-seed-2-1-turbo-260628',
@@ -114,6 +113,32 @@ describe('LLM thinking capability drift', () => {
     }
   });
 
+  it.each([
+    ['canonical', ['none', 'low', 'high', 'max'], false],
+    ['documented aliases', ['xhigh', 'medium', 'minimal', 'low', 'ultra'], false],
+    ['missing max', ['none', 'low', 'medium', 'high'], true],
+    ['missing high', ['none', 'low', 'max'], true],
+    ['unknown effort', ['none', 'low', 'high', 'max', 'other'], true],
+  ] as const)('compares Seed-Evolving and Seed 2.2 efforts: %s', async (_label, values, drift) => {
+    const ids = ['doubao-seed-evolving', 'doubao-seed-2-2-turbo-261215'];
+    const models = Object.fromEntries(ids.map((id) => {
+      registry[`doubao/${id}`] = { levels: ['off', 'low', 'high', 'max'], defaultLevel: 'off' };
+      return [id, { reasoning_options: [{ type: 'effort', values }] }];
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ volcengine: { models } })));
+
+    await import('../../scripts/check-llm-thinking-capability-drift');
+
+    expect(process.exitCode).toBe(drift ? 1 : 0);
+    if (drift) {
+      for (const id of ids) {
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`doubao/${id}: reasoning_options 已变化`));
+      }
+    } else {
+      expect(console.error).not.toHaveBeenCalled();
+    }
+  });
+
   it('does not apply effort aliases to undocumented Doubao models', async () => {
     const key = 'doubao/doubao-unknown';
     registry[key] = registry[proKey];
@@ -121,7 +146,7 @@ describe('LLM thinking capability drift', () => {
       volcengine: {
         models: {
           'doubao-unknown': {
-            reasoning_options: [{ type: 'effort', values: ['none', 'low', 'medium', 'high'] }],
+            reasoning_options: [{ type: 'effort', values: ['minimal', 'low', 'medium', 'high'] }],
           },
         },
       },

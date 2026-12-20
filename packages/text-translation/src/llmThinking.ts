@@ -93,7 +93,7 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
     defaultLevel: 'off',
   },
   'doubao/doubao-seed-evolving': {
-    levels: ['off', 'low', 'medium', 'high'],
+    levels: ['off', 'low', 'high', 'max'],
     defaultLevel: 'off',
   },
   'doubao/doubao-seed-2-1-pro-260915': {
@@ -106,6 +106,10 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
   },
   'doubao/doubao-seed-2-1-turbo-260628': {
     levels: ['off', 'low', 'medium', 'high'],
+    defaultLevel: 'off',
+  },
+  'doubao/doubao-seed-2-2-turbo-261215': {
+    levels: ['off', 'low', 'high', 'max'],
     defaultLevel: 'off',
   },
   'glm/glm-5.3': {
@@ -180,6 +184,10 @@ export const llmThinkingCapabilityRegistry: Record<string, LlmThinkingCapability
     levels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
     defaultLevel: 'off',
   },
+  'openai/gpt-6.3-astra': {
+    levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    defaultLevel: 'low',
+  },
 };
 
 export function llmThinkingCapabilityKey(provider: LlmProvider, model: string): string {
@@ -231,6 +239,18 @@ export function createDefaultLlmThinkingByModel(): LlmThinkingByModel {
   );
 }
 
+function normalizeThinkingLevel(
+  key: string,
+  capability: LlmThinkingCapability,
+  value: unknown,
+): LlmThinkingLevel {
+  // Preserve Ark's Medium alias for saved Seed-Evolving settings and in-flight requests.
+  if (value === 'medium' && (key === 'doubao/doubao-seed-evolving' || key === 'doubao/doubao-seed-2-2-turbo-261215')) {
+    return 'high';
+  }
+  return capability.levels.find((level) => level === value) ?? capability.defaultLevel;
+}
+
 export function normalizeLlmThinkingByModel(value: unknown): LlmThinkingByModel {
   const raw = value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -244,11 +264,7 @@ export function normalizeLlmThinkingByModel(value: unknown): LlmThinkingByModel 
         : undefined) ?? (key === 'mimo/mimo-v2.6-flash'
         ? raw['mimo/mimo-v2.5'] ?? raw['mimo/MiMo-V2.5']
         : undefined);
-      const normalized = typeof candidate === 'string'
-        && capability.levels.includes(candidate as LlmThinkingLevel)
-        ? candidate as LlmThinkingLevel
-        : capability.defaultLevel;
-      return [key, normalized];
+      return [key, normalizeThinkingLevel(key, capability, candidate)];
     }),
   );
 }
@@ -262,10 +278,8 @@ export function resolveLlmThinkingLevel(
   if (!capability) {
     return undefined;
   }
-  const candidate = values[llmThinkingCapabilityKey(provider, model)];
-  return candidate && capability.levels.includes(candidate)
-    ? candidate
-    : capability.defaultLevel;
+  const key = llmThinkingCapabilityKey(provider, model);
+  return normalizeThinkingLevel(key, capability, values[key]);
 }
 
 export function adaptLlmThinkingChatCompletionRequest(
@@ -280,9 +294,8 @@ export function adaptLlmThinkingChatCompletionRequest(
   if (!capability) {
     return { ...body };
   }
-  const level = context.level && capability.levels.includes(context.level)
-    ? context.level
-    : capability.defaultLevel;
+  const key = llmThinkingCapabilityKey(context.provider, context.model);
+  const level = normalizeThinkingLevel(key, capability, context.level);
   const request: LlmChatCompletionRequestBody = { ...body };
   delete request.reasoning_effort;
   delete request.reasoning_split;

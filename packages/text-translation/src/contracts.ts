@@ -9,9 +9,10 @@ export type LlmProvider =
   | 'mimo'
   | 'openai'
   | 'opencode_go'
+  | 'bilibili'
   | 'custom';
 
-export type LlmAuthMode = 'api_key' | 'openai_oauth' | 'gemini_app';
+export type LlmAuthMode = 'api_key' | 'openai_oauth' | 'gemini_app' | 'anonymous';
 export type LlmThinkingLevel = 'off' | 'on' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type TranslationReferenceContext = {
@@ -48,7 +49,7 @@ export type LlmChatCompletionsProxyConfig = {
 };
 
 export type ChatCompletionResponse = {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }>;
 };
 
 export type ChatCompletionTransportRequest = {

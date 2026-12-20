@@ -43,7 +43,7 @@ function createDefaultProviderProfile(provider: LlmProvider): LlmProviderProfile
   if (isBuiltInProvider(provider)) {
     return {
       apiKey: '',
-      authMode: provider === 'openai' ? 'openai_oauth' : provider === 'gemini' ? 'gemini_app' : 'api_key',
+      authMode: llmBuiltInProviderDefinitions[provider].defaultAuthMode,
       modelPreset: getDefaultModelPreset(provider),
       modelCustom: '',
       useCustomModel: false,
@@ -72,6 +72,7 @@ function createDefaultLlmProfiles(): Record<LlmProvider, LlmProviderProfile> {
     mimo: createDefaultProviderProfile('mimo'),
     openai: createDefaultProviderProfile('openai'),
     opencode_go: createDefaultProviderProfile('opencode_go'),
+    bilibili: createDefaultProviderProfile('bilibili'),
     custom: createDefaultProviderProfile('custom'),
   };
 }
@@ -410,6 +411,7 @@ export function normalizeSettings(value: unknown): ExtensionSettings {
     mimo: normalizeProviderProfile('mimo', rawProfiles.mimo, provider === 'mimo' ? legacy : null),
     openai: normalizeProviderProfile('openai', rawProfiles.openai, provider === 'openai' ? legacy : null),
     opencode_go: normalizeProviderProfile('opencode_go', rawProfiles.opencode_go, provider === 'opencode_go' ? legacy : null),
+    bilibili: createDefaultProviderProfile('bilibili'),
     custom: normalizeProviderProfile('custom', rawProfiles.custom, provider === 'custom' ? legacy : null),
   };
   const llmThinkingByModel = normalizeLlmThinkingByModel(raw.llmThinkingByModel);
@@ -498,6 +500,7 @@ export function resolveLlmModel(settings: ExtensionSettings): string {
 export function requiresLlmApiKey(settings: ExtensionSettings): boolean {
   const profile = settings.llmProfiles[settings.llmProvider];
   return (
+    settings.llmProvider !== 'bilibili' &&
     !(settings.llmProvider === 'gemini' && profile.authMode === 'gemini_app') &&
     !(settings.llmProvider === 'openai' && profile.authMode === 'openai_oauth')
   );
@@ -579,7 +582,8 @@ export function toPipelineConfig(settings: ExtensionSettings): PipelineConfig {
     collectDebugLog: settings.showTypesetDebug || settings.enableDebugLog,
     ocrEngine: settings.ocrEngine,
     ocrPostFilter: settings.disableOcrPostFilter ? 'off' : 'balanced',
-    llmOcrFilter: settings.enableLlmOcrFilter && settings.translator === 'llm' && !usesNanoBananaImagePipeline(settings),
+    llmOcrFilter: settings.enableLlmOcrFilter && settings.translator === 'llm'
+      && settings.llmProvider !== 'bilibili' && !usesNanoBananaImagePipeline(settings),
     processMode: settings.processMode,
   };
 }
